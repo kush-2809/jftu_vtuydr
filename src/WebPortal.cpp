@@ -174,6 +174,18 @@ void handleAutoMode() {
   sendMessage(200, enabled ? "Automatic mode enabled." : "Automatic mode disabled; pump output commanded OFF.");
 }
 
+// Everyday portal actions never require the Configuration password.
+// The custom request header prevents ordinary cross-origin form submissions;
+// device access must still be restricted to a trusted LAN.
+bool localPortalActionAllowed() {
+  if (!server.hasHeader("X-SmartTank-Action") ||
+      server.header("X-SmartTank-Action") != "1") {
+    sendMessage(403, "Open the SmartTank portal to change these settings.");
+    return false;
+  }
+  return true;
+}
+
 // Installation/calibration remains protected by the administrator password.
 void handleSettings() {
   if (!portalAuthCheck(server)) return;
@@ -281,7 +293,7 @@ void handleNetworkConfigGet() {
 }
 
 void handleNetworkConfigSave() {
-  if (!portalAuthCheck(server)) return;
+  if (!localPortalActionAllowed()) return;
   const char* required[] = {
     "dhcp", "ip", "gateway", "subnet",
     "dns", "hostname", "apip", "apsubnet"
@@ -372,7 +384,7 @@ void handleAdminLogout() {
   sendMessage(200, "Logged out");
 }
 void handleWifiScanStart() {
-  if (!portalAuthCheck(server)) return;
+  if (!localPortalActionAllowed()) return;
   if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
     sendMessage(202, "Wi-Fi scan already running"); return;
   }
@@ -384,7 +396,6 @@ void handleWifiScanStart() {
   sendMessage(202, "Scanning");
 }
 void handleWifiScanResult() {
-  if (!portalAuthCheck(server)) return;
   int count = WiFi.scanComplete();
   if (count == WIFI_SCAN_RUNNING) {
     server.send(200, "application/json", "{\"state\":\"scanning\",\"networks\":[]}"); return;
@@ -433,7 +444,7 @@ void handleDisplayGet() {
   server.send(200, "application/json", j);
 }
 void handleDisplaySave() {
-  if (!portalAuthCheck(server)) return;
+  if (!localPortalActionAllowed()) return;
   const char* required[] = {
       "rotation","theme","timeout","dim","brightness","buzzer",
       "sleepStart","sleepEnd","sleepEnabled"};
@@ -523,7 +534,7 @@ void handleWeatherPortalSync() {
 }
 
 void handleLocationSave() {
-  if (!portalAuthCheck(server)) return;
+  if (!localPortalActionAllowed()) return;
   const char* required[] = {"city","country","lat","lon","tz","offset","ntp"};
   for (const char* key : required)
     if (!server.hasArg(key)) { sendMessage(400, String("Missing ") + key); return; }
@@ -553,7 +564,7 @@ void handleLocationSave() {
 }
 
 void handleSaveWiFi() {
-  if (!portalAuthCheck(server)) return;
+  if (!localPortalActionAllowed()) return;
   if (!server.hasArg("ssid")) { sendMessage(400, "Wi-Fi SSID is required."); return; }
   String ssid = server.arg("ssid");
   String password = server.arg("password");
@@ -572,8 +583,8 @@ void webPortalConfigure() {
   // No format-on-failure: keep existing NVS and flash data intact.
   brandFsReady = LittleFS.begin(false);
   if (!brandFsReady) Serial.println("[Portal] LittleFS unavailable; logo falls back to ST.");
-  const char* headers[] = {"Cookie", "X-SmartTank-Settings", "X-SmartTank-Control"};
-  server.collectHeaders(headers, 3);
+  const char* headers[] = {"Cookie", "X-SmartTank-Settings", "X-SmartTank-Control", "X-SmartTank-Action"};
+  server.collectHeaders(headers, 4);
   server.on("/", HTTP_GET, handleRoot);
   server.on("/logo.png", HTTP_GET, [](){ handleBrandAsset("/logo.png", "image/png"); });
   server.on("/favicon.png", HTTP_GET, [](){ handleBrandAsset("/favicon.png", "image/png"); });

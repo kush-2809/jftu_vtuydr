@@ -271,9 +271,16 @@ void startAutomaticFilling(const char* reason) {
   pumpStartLevel = waterLevelPercent;
   pumpStartedAt = millis();
   fillingConfirmed = false;
+  // Persist the active fill intent BEFORE energising the SSR. A power loss
+  // immediately after pump start must not leave a running session unrecorded.
+  // Refuse to start if NVS cannot confirm the recovery marker.
+  setAutoPendingOn(true);
+  if (!tankPrefs.getBool("auto-pend", false)) {
+    Serial.println("SAFETY: cannot persist auto-fill state; pump remains OFF");
+    return;
+  }
   autoPumpState = AUTO_FILLING;
   drivePumpOutput(true);
-  setAutoPendingOn(true);
   Serial.printf("FILL STARTED (%s) at %.1f%%\n",
                 reason ? reason : "unspecified", waterLevelPercent);
 }

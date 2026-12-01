@@ -83,6 +83,20 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
  #pageViewport{padding:2px 0 10px}
 }
 
+
+/* Compact, accessible day-picker. Global form input width:100% must not
+   stretch native checkboxes or separate a checkbox from its label. */
+.weekday-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:9px;margin:12px 0 20px;max-width:760px}
+.weekday-chip{position:relative;display:flex;align-items:center;justify-content:center;min-height:48px;cursor:pointer}
+.weekday-chip input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:1}
+.weekday-chip span{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;border:1px solid var(--border);border-radius:12px;background:#142b3e;color:var(--text);font-weight:700;transition:background .14s,border-color .14s}
+.weekday-chip input:checked+span{background:#164d52;border-color:var(--accent);color:#affff1;box-shadow:inset 0 0 0 1px #19c9b266}
+.weekday-chip input:focus-visible+span{outline:2px solid var(--accent);outline-offset:3px}
+.weekday-chip input:checked+span:before{content:"✓";font-size:12px;margin-right:5px}
+.schedule-toggle{display:inline-flex;align-items:center;gap:11px;min-height:44px;padding:9px 15px;margin:0 0 12px;border:1px solid var(--border);border-radius:12px;background:#142b3e;cursor:pointer}
+.schedule-toggle input{appearance:auto;display:inline-block;width:18px;height:18px;min-width:18px;margin:0;accent-color:var(--accent)}
+.schedule-toggle span{font-size:14px;color:var(--text);font-weight:600}
+@media(max-width:540px){.weekday-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.weekday-chip,.weekday-chip span{min-height:44px}.schedule-toggle{width:100%}}
 </style></head><body><main>
 <section id="loginBox" class="panel auth hidden" role="dialog" aria-label="Administrator unlock">
 <div class="eyebrow">SMART HOME · WATER MANAGEMENT</div><h1>SmartTank</h1>
@@ -170,16 +184,16 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <form id="dailyScheduleForm">
 <div class="row"><div><label for="dailyScheduleTime">Start time (24-hour)</label><input type="time" id="dailyScheduleTime" required></div></div>
 <label>Days to run</label>
-<div class="actions" id="dailyDays">
-<label><input type="checkbox" data-schedule-day="0"> Sun</label>
-<label><input type="checkbox" data-schedule-day="1"> Mon</label>
-<label><input type="checkbox" data-schedule-day="2"> Tue</label>
-<label><input type="checkbox" data-schedule-day="3"> Wed</label>
-<label><input type="checkbox" data-schedule-day="4"> Thu</label>
-<label><input type="checkbox" data-schedule-day="5"> Fri</label>
-<label><input type="checkbox" data-schedule-day="6"> Sat</label>
+<div class="weekday-grid" id="dailyDays" role="group" aria-label="Scheduled weekdays">
+<label class="weekday-chip"><input type="checkbox" data-schedule-day="0"><span>Sun</span></label>
+<label class="weekday-chip"><input type="checkbox" data-schedule-day="1"><span>Mon</span></label>
+<label class="weekday-chip"><input type="checkbox" data-schedule-day="2"><span>Tue</span></label>
+<label class="weekday-chip"><input type="checkbox" data-schedule-day="3"><span>Wed</span></label>
+<label class="weekday-chip"><input type="checkbox" data-schedule-day="4"><span>Thu</span></label>
+<label class="weekday-chip"><input type="checkbox" data-schedule-day="5"><span>Fri</span></label>
+<label class="weekday-chip"><input type="checkbox" data-schedule-day="6"><span>Sat</span></label>
 </div>
-<label><input type="checkbox" id="dailyScheduleEnabled"> Enable daily scheduling</label>
+<label class="schedule-toggle"><input type="checkbox" id="dailyScheduleEnabled"><span>Enable daily scheduling</span></label>
 <div class="help" id="dailyScheduleStatus">Loading controller schedule…</div>
 <div class="actions"><button type="submit">Save daily schedule</button><button type="button" class="alt" id="dailyScheduleReload">Reload from ESP32</button></div>
 <div class="message" id="dailyScheduleMsg" role="status"></div>

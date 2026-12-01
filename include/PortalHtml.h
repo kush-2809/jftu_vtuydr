@@ -273,6 +273,18 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <div><small>Invalid packets</small><div id="systemInvalid">--</div></div>
 <div><small>LoRa signal RSSI / SNR</small><div id="systemSignal">--</div></div>
 </div>
+<div class="divider"></div>
+<h2>AC electrical monitoring</h2>
+<p class="muted">Hardware recognized: ZMPT101B voltage module and ACS712-compatible current module. Readings remain disabled until a safe ADC interface, wiring and calibration are confirmed.</p>
+<div class="row">
+<div class="help"><small>AC VOLTAGE · ZMPT101B</small>
+<div class="value" id="systemAcVoltage">Not connected</div>
+<small id="systemAcVoltageState">No calibrated measurement</small></div>
+<div class="help"><small>AC CURRENT · ACS712</small>
+<div class="value" id="systemAcCurrent">Not connected</div>
+<small id="systemAcCurrentState">No calibrated measurement</small></div>
+</div>
+<p class="muted">No AC source or sensor wiring is needed for this stage. Measurements do not affect pump automation or safety interlocks.</p>
 <div class="message" id="systemInfoMessage" role="status"></div>
 <button type="button" class="alt" id="systemRefresh">Refresh system information</button>
 </div>
@@ -703,6 +715,10 @@ async function loadSystemInfo(){
     systemSignal:d.loraRSSI+" dBm / "+d.loraSNR+" dB"
   };
   for(const [id,value] of Object.entries(fields))$(id).textContent=value??"--";
+  $("systemAcVoltage").textContent=Number.isFinite(d.acVoltageV)?d.acVoltageV.toFixed(1)+" V":"Not connected";
+  $("systemAcCurrent").textContent=Number.isFinite(d.acCurrentA)?d.acCurrentA.toFixed(3)+" A":"Not connected";
+  $("systemAcVoltageState").textContent=d.acVoltageStatus||"Unavailable";
+  $("systemAcCurrentState").textContent=d.acCurrentStatus||"Unavailable";
   $("retrySystemState").textContent=d.retryFailures>0?"Water rise not detected · retry pending":"No water-supply alert";
   $("retrySystemTime").textContent=d.retryFailures>0?durationClock(d.retrySeconds):"--:--:--";
   $("retrySystemFailures").textContent=d.retryFailures+" failed attempts · "+

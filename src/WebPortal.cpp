@@ -246,6 +246,24 @@ void handleSystemInfo() {
   server.send(200,"application/json",json);
 }
 
+void handleManagementModeSave() {
+  if (!localPortalActionAllowed()) return;
+  if (!server.hasArg("mode")) { sendMessage(400,"Operating mode is required.");return; }
+  const String value=server.arg("mode");
+  if (value.length()!=1 || value[0]<'0' || value[0]>'3') {
+    sendMessage(400,"Select a valid Management operating mode.");return;
+  }
+  const ControlMode selected=static_cast<ControlMode>(value[0]-'0');
+  if (managementMode()!=selected) {
+    // Match physical TFT Management > Operating Mode behavior.
+    // Immediately stop any manual override not permitted by the new mode.
+    if (manualOverrideActive && selected!=CONTROL_AUTO_MANUAL && selected!=CONTROL_ALL)
+      stopManualOverride("operating mode changed from portal");
+    managementSetMode(selected);
+  }
+  sendMessage(200,"Operating mode saved to ESP32.");
+}
+
 void handleRetrySchedule() {
   if (!localPortalActionAllowed()) return;
   if (!server.hasArg("action")) { sendMessage(400,"Retry action required.");return; }
@@ -741,6 +759,7 @@ void webPortalConfigure() {
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/system/info", HTTP_GET, handleSystemInfo);
   server.on("/api/system/retry", HTTP_POST, handleRetrySchedule);
+  server.on("/api/system/mode", HTTP_POST, handleManagementModeSave);
   server.on("/api/system/action", HTTP_POST, handleSystemAction);
   server.on("/api/system/factory-reset", HTTP_POST, handleFactoryReset);
   server.on("/api/pump/start", HTTP_POST, handlePumpStart);

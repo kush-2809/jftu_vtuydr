@@ -247,6 +247,55 @@ void handleSystemInfo() {
   server.send(200,"application/json",json);
 }
 
+// Daily schedule shares the exact TimeWindow / NVS implementation with
+// TFT Alarm > Daily Scheduler. Day bit 0=Sunday ... bit 6=Saturday.
+void handleSchedulerGet() {
+  const TimeWindow& w=schedulerWindow();
+  uint8_t days=0;
+  for(int i=0;i<7;++i)if(w.days[i])days|=(1U<<i);
+  String json="{";
+  json += "\"enabled\":"+String(w.enabled?"true":"false");
+  json += ",\"hour\":"+String(w.onHour);
+  json += ",\"minute\":"+String(w.onMinute);
+  json += ",\"days\":"+String(days);
+  json += ",\"modeAllowsSchedule\":"+String(managementAllowsAlarm()?"true":"false");
+  json += ",\"clockReady\":"+String(timeIsValid()?"true":"false");
+  json += "}";
+  server.send(200,"application/json",json);
+}
+void handleSchedulerSave() {
+  if(!localPortalActionAllowed())return;
+  if(!server.hasArg("enabled")||!server.hasArg("hour")||
+     !server.hasArg("minute")||!server.hasArg("days")){
+    sendMessage(400,"Schedule time, days and enabled state are required.");return;
+  }
+  const String enabled=server.arg("enabled");
+  if(enabled!="0"&&enabled!="1"){sendMessage(400,"Invalid schedule state.");return;}
+  auto parseUnsigned=[](const String& source,long min,long max,long& out)->bool{
+    if(source.isEmpty())return false;
+    char* end=nullptr;
+    const long v=strtol(source.c_str(),&end,10);
+    if(end==source.c_str()||*end!='\0'||v<min||v>max)return false;
+    out=v;return true;
+  };
+  long h,m,mask;
+  if(!parseUnsigned(server.arg("hour"),0,23,h)||
+     !parseUnsigned(server.arg("minute"),0,59,m)||
+     !parseUnsigned(server.arg("days"),0,127,mask)){
+    sendMessage(400,"Invalid schedule time or selected days.");return;
+  }
+  if(enabled=="1"&&mask==0){sendMessage(400,"Select at least one day before enabling.");return;}
+  TimeWindow& w=schedulerWindow();
+  w.onHour=(uint8_t)h;
+  w.onMinute=(uint8_t)m;
+  w.enabled=enabled=="1";
+  for(int i=0;i<7;++i)w.days[i]=(mask & (1<<i))!=0;
+  prefsSaveScheduler();
+  sendMessage(200, w.enabled ?
+    "Daily schedule saved. Pump will start on selected days when clock and mode allow." :
+    "Daily schedule saved as disabled.");
+}
+
 void handleManagementModeSave() {
   if (!localPortalActionAllowed()) return;
   if (!server.hasArg("mode")) { sendMessage(400,"Operating mode is required.");return; }
@@ -761,6 +810,8 @@ void webPortalConfigure() {
   server.on("/api/system/info", HTTP_GET, handleSystemInfo);
   server.on("/api/system/retry", HTTP_POST, handleRetrySchedule);
   server.on("/api/system/mode", HTTP_POST, handleManagementModeSave);
+  server.on("/api/scheduler", HTTP_GET, handleSchedulerGet);
+  server.on("/api/scheduler", HTTP_POST, handleSchedulerSave);
   server.on("/api/system/action", HTTP_POST, handleSystemAction);
   server.on("/api/system/factory-reset", HTTP_POST, handleFactoryReset);
   server.on("/api/pump/start", HTTP_POST, handlePumpStart);

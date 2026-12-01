@@ -204,6 +204,19 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <form id="securityForm"><label>Current admin password</label><input id="securityOld" type="password" required autocomplete="current-password"><label>New password</label><input id="securityNew" type="password" minlength="10" maxlength="64" required autocomplete="new-password"><button type="submit">Change administrator password</button><div id="securityMsg" class="message"></div></form><div class="divider"></div><button id="logout" class="alt" type="button">Log out</button></div></section>
 <section id="system" class="page">
 <div class="panel" style="margin-bottom:14px">
+<h2>Operating mode</h2>
+<p class="muted">Choose the same Management mode available on the TFT rotary menu. Pump safety restrictions remain active.</p>
+<div class="row"><div><label for="systemMode">Controller operating mode</label>
+<select id="systemMode">
+<option value="0">Alarm only</option>
+<option value="1">Automatic only</option>
+<option value="2">Auto + manual</option>
+<option value="3">All functions</option>
+</select></div></div>
+<button type="button" id="saveSystemMode">Save operating mode</button>
+<div class="message" id="systemModeMessage" role="status"></div>
+</div>
+<div class="panel" style="margin-bottom:14px">
 <div class="eyebrow">DEVICE DIAGNOSTICS</div><h2>System information</h2>
 <p class="muted">Live information from your ESP32-S3, matching the physical display's System Info and diagnostic counters.</p>
 <div class="row">
@@ -311,7 +324,7 @@ async function request(url,method,body){
   if(body){opts.headers["Content-Type"]="application/x-www-form-urlencoded";opts.body=new URLSearchParams(body);}
   if(url==="/api/operating-settings" && method==="POST")opts.headers["X-SmartTank-Settings"]="1";
   if(["/api/pump/start","/api/pump/stop","/api/auto"].includes(url) && method==="POST")opts.headers["X-SmartTank-Control"]="1";
-  if(["/api/display","/api/network-config","/api/wifi/scan","/save","/api/location","/api/system/retry","/api/system/action"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
+  if(["/api/display","/api/network-config","/api/wifi/scan","/save","/api/location","/api/system/retry","/api/system/action","/api/system/mode"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
   const res=await fetch(url,opts),txt=await res.text();
   if(!res.ok)throw Error(txt||("HTTP "+res.status));
   try{return JSON.parse(txt);}catch{return txt;}
@@ -562,6 +575,16 @@ async function refresh(){
     $("tankLinkState").textContent="Controller connection lost · water level unavailable";
   }
 }
+let managementModeDirty=false;
+$("systemMode").addEventListener("change",()=>managementModeDirty=true);
+$("saveSystemMode").onclick=async()=>{
+ try{
+  $("systemModeMessage").textContent=await request("/api/system/mode","POST",
+    {mode:$("systemMode").value});
+  managementModeDirty=false;
+  await loadSystemInfo();
+ }catch(err){$("systemModeMessage").textContent="Mode change failed: "+err.message;}
+};
 let retryTimeEditing=false;
 let savedRetryHour=null,savedRetryMinute=null;
 let activeSystemTab=false;
@@ -573,6 +596,8 @@ function durationClock(seconds) {
 async function loadSystemInfo(){
  try{
   const d=await request("/api/system/info");
+  if(!managementModeDirty && Number.isInteger(d.managementModeId))
+    $("systemMode").value=String(d.managementModeId);
   const fields={
     systemFirmware:d.firmware,systemDevice:d.device,systemIp:d.ip,
     systemDisplay:d.display,systemCpu:d.cpuMHz+" MHz",

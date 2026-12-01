@@ -21,9 +21,15 @@ bool tankSaveBranding(const String& name, const String& tagline, const String& s
   // Separate Preferences namespace: updating identity cannot reset threshold data.
   Preferences p;
   if (!p.begin("tank-brand", false)) return false;
-  bool ok = p.putString("name", name) == name.length() &&
-            p.putString("tagline", tagline) == tagline.length() &&
-            p.putString("subtitle", subtitle) == subtitle.length();
+  // Preferences::putString writes the terminal NUL as well; the returned
+  // byte count is not necessarily String.length(). Always verify readback.
+  const bool nameWritten = p.putString("name", name) > 0;
+  const bool taglineWritten = p.putString("tagline", tagline) > 0;
+  const bool subtitleWritten = p.putString("subtitle", subtitle) > 0;
+  const bool ok = nameWritten && taglineWritten && subtitleWritten &&
+      p.getString("name", "") == name &&
+      p.getString("tagline", "") == tagline &&
+      p.getString("subtitle", "") == subtitle;
   p.end();
   if (ok) {
     brandingName=name;brandingTagline=tagline;brandingSubtitle=subtitle;

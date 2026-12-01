@@ -5,6 +5,7 @@
 #include "WiFiManager.h"
 // #include "ClockHeader.h"
 #include "PumpController.h"
+#include "TankSettings.h"
 
 int getSignalLevel(int rssi) {
   if (rssi >= -70) return 4;
@@ -78,7 +79,16 @@ void drawHeader() {
   canvas.setTextSize(2);
   canvas.setTextColor(t.fg, t.headerBg);
   canvas.setCursor(8, 11);
-  canvas.print("SmartTank");
+  // Avoid colliding with reserved LoRa/Wi-Fi indicators on compact TFT.
+  const String& name=tankDisplayName();
+  const int maxChars=W>H?20:11;
+  if(name.length() > (unsigned)maxChars) {
+    canvas.setTextSize(1);
+    canvas.setCursor(8, 15);
+    canvas.print(name.substring(0, W>H?26:20));
+  } else {
+    canvas.print(name);
+  }
 
   // A disconnected LoRa receiver is explicitly crossed out, never bars.
   canvas.setTextSize(1);

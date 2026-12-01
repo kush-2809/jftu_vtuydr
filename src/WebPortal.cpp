@@ -21,6 +21,8 @@
 #include "Scheduler.h"
 #include "TimeService.h"
 #include "WeatherService.h"
+#include "Telemetry.h"
+#include <esp_system.h>
 #include <Preferences.h>
 #include <LittleFS.h>
 
@@ -208,6 +210,118 @@ void handleBrandingSave() {
     sendMessage(500,"Unable to store branding in flash.");return;
   }
   sendMessage(200,"Branding saved to portal and TFT.");
+}
+
+// The same data shown on the TFT System Info screen, with read-only telemetry.
+void handleSystemInfo() {
+  const uint64_t mac = ESP.getEfuseMac();
+  char macStr[18], serialStr[13];
+  snprintf(macStr,sizeof(macStr),"%02X:%02X:%02X:%02X:%02X:%02X",
+    (uint8_t)(mac>>40),(uint8_t)(mac>>32),(uint8_t)(mac>>24),
+    (uint8_t)(mac>>16),(uint8_t)(mac>>8),(uint8_t)mac);
+  snprintf(serialStr,sizeof(serialStr),"%012llX",(unsigned long long)(mac&0xFFFFFFFFFFFFULL));
+  String json="{";
+  json += "\"device\":\"ESP32-S3\"";
+  json += ",\"firmware\":\"v1.1.1\"";
+  json += ",\"mac\":\""+String(macStr)+"\"";
+  json += ",\"serial\":\""+String(serialStr)+"\"";
+  json += ",\"ip\":\""+escapeJson(wifiManagerGetIP())+"\"";
+  json += ",\"display\":\""+String(W)+" x "+String(H)+"\"";
+  json += ",\"cpuMHz\":"+String(ESP.getCpuFreqMHz());
+  json += ",\"heapFreeKb\":"+String(ESP.getFreeHeap()/1024);
+  json += ",\"heapTotalKb\":"+String(ESP.getHeapSize()/1024);
+  json += ",\"uptimeSeconds\":"+String(telemetryUptimeSeconds());
+  json += ",\"packetsReceived\":"+String(packetsReceived);
+  json += ",\"sensorErrors\":"+String(sensorErrors);
+  json += ",\"invalidPackets\":"+String(invalidPackets);
+  json += ",\"loraRSSI\":"+String(lastRSSI);
+  json += ",\"loraSNR\":"+String(lastSNR,1);
+  json += ",\"retryFailures\":"+String(pumpFailedAttemptCount());
+  json += ",\"retryEnabled\":"+String(pumpRetryManualTimeEnabled()?"true":"false");
+  json += ",\"retryHour\":"+String(pumpRetryManualHour());
+  json += ",\"retryMinute\":"+String(pumpRetryManualMinute());
+  json += ",\"retrySeconds\":"+String(pumpRetryRemainingSeconds());
+  json += ",\"timeValid\":"+String(timeIsValid()?"true":"false");
+  json += "}";
+  server.send(200,"application/json",json);
+}
+
+void handleRetrySchedule() {
+  if (!localPortalActionAllowed()) return;
+  if (!server.hasArg("action")) { sendMessage(400,"Retry action required.");return; }
+  const String action=server.arg("action");
+  if (action=="clear") {
+    pumpRetryClearManualTime();
+    sendMessage(200,"Manual retry schedule cleared; automatic retry timing resumed.");
+    return;
+  }
+  if (action!="set" || !server.hasArg("hour") || !server.hasArg("minute")) {
+    sendMessage(400,"Hour and minute required.");return;
+  }
+  const String hh=server.arg("hour"), mm=server.arg("minute");
+  char* end=nullptr;
+  const long hour=strtol(hh.c_str(),&end,10);
+  if (!hh.length()||end==hh.c_str()||*end!='\0'||hour<0||hour>23) {
+    sendMessage(400,"Invalid hour.");return;
+  }
+  const long minute=strtol(mm.c_str(),&end,10);
+  if (!mm.length()||end==mm.c_str()||*end!='\0'||minute<0||minute>59) {
+    sendMessage(400,"Invalid minute.");return;
+  }
+  if (!timeIsValid()) { sendMessage(409,"Sync the NTP clock before scheduling a retry.");return; }
+  pumpRetrySetManualTime((uint8_t)hour,(uint8_t)minute);
+  sendMessage(200,"Retry time saved to ESP32.");
+}
+
+void handleSystemAction() {
+  if (!localPortalActionAllowed()) return;
+  if (!server.hasArg("action") || !server.hasArg("confirm") ||
+      server.arg("confirm")!="YES") {
+    sendMessage(400,"Action and explicit confirmation required.");return;
+  }
+  const String action=server.arg("action");
+  if (action=="clear-diagnostics") {
+    packetsReceived=0;
+    sensorErrors=0;
+    invalidPackets=0;
+    lastPacketMillis=0;
+    lastRSSI=0;
+    lastSNR=0;
+    sendMessage(200,"Diagnostic packet and error counters cleared. Saved settings retained.");
+    return;
+  }
+  if (action=="reboot") {
+    // Send response before rebooting so the browser can show progress.
+    sendMessage(200,"Restart requested. Reconnect to SmartTank shortly.");
+    server.client().flush();
+    delay(150);
+    ESP.restart();
+    return;
+  }
+  sendMessage(400,"Unsupported maintenance action.");
+}
+
+// Destructive factory reset is only offered inside password-protected
+// Configuration. It follows the TFT's reset list and includes tank-brand.
+void handleFactoryReset() {
+  if (!portalAuthCheck(server)) return;
+  if (!server.hasArg("confirm") ||
+      server.arg("confirm")!="ERASE ALL SETTINGS") {
+    sendMessage(400,"Type ERASE ALL SETTINGS to confirm.");return;
+  }
+  const char* namespaces[] = {
+    "tank-config","tank-brand","alarm-config","ui","display-config",
+    "wifi-config","control-config","feature-config","retry-config",
+    "portal-auth","weather-loc"
+  };
+  for (const char* ns : namespaces) {
+    Preferences p;
+    if (p.begin(ns,false)) { p.clear();p.end(); }
+  }
+  sendMessage(200,"Factory reset complete. Rebooting to Wi-Fi setup.");
+  server.client().flush();
+  delay(150);
+  ESP.restart();
 }
 
 // Installation/calibration remains protected by the administrator password.
@@ -625,6 +739,10 @@ void webPortalConfigure() {
   server.on("/api/weather/sync", HTTP_POST, handleWeatherPortalSync);
   server.on("/api/location", HTTP_POST, handleLocationSave);
   server.on("/api/status", HTTP_GET, handleStatus);
+  server.on("/api/system/info", HTTP_GET, handleSystemInfo);
+  server.on("/api/system/retry", HTTP_POST, handleRetrySchedule);
+  server.on("/api/system/action", HTTP_POST, handleSystemAction);
+  server.on("/api/system/factory-reset", HTTP_POST, handleFactoryReset);
   server.on("/api/pump/start", HTTP_POST, handlePumpStart);
   server.on("/api/pump/stop", HTTP_POST, handlePumpStop);
   server.on("/api/auto", HTTP_POST, handleAutoMode);

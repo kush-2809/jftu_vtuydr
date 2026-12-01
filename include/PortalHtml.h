@@ -151,6 +151,41 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 </div></section>
 <section id="settings" class="page">
 <div class="panel" style="margin-bottom:14px">
+<h2>Operating mode</h2>
+<p class="muted">Choose the same Management mode available on the TFT rotary menu. Pump safety restrictions remain active.</p>
+<div class="row"><div><label for="systemMode">Controller operating mode</label>
+<select id="systemMode">
+<option value="0">Alarm only</option>
+<option value="1">Automatic only</option>
+<option value="2">Auto + manual</option>
+<option value="3">All functions</option>
+</select></div></div>
+<button type="button" id="saveSystemMode">Save operating mode</button>
+<div class="message" id="systemModeMessage" role="status"></div>
+</div>
+<div class="panel" style="margin-bottom:14px">
+<div class="eyebrow">PUMP MANAGEMENT</div>
+<h2>Daily filling scheduler</h2>
+<p class="muted">Select a local start time and the days to run. Like the TFT scheduler, filling stops at your configured Auto OFF level. Valid tank sensor readings, SSR and an alarm-capable operating mode are required.</p>
+<form id="dailyScheduleForm">
+<div class="row"><div><label for="dailyScheduleTime">Start time (24-hour)</label><input type="time" id="dailyScheduleTime" required></div></div>
+<label>Days to run</label>
+<div class="actions" id="dailyDays">
+<label><input type="checkbox" data-schedule-day="0"> Sun</label>
+<label><input type="checkbox" data-schedule-day="1"> Mon</label>
+<label><input type="checkbox" data-schedule-day="2"> Tue</label>
+<label><input type="checkbox" data-schedule-day="3"> Wed</label>
+<label><input type="checkbox" data-schedule-day="4"> Thu</label>
+<label><input type="checkbox" data-schedule-day="5"> Fri</label>
+<label><input type="checkbox" data-schedule-day="6"> Sat</label>
+</div>
+<label><input type="checkbox" id="dailyScheduleEnabled"> Enable daily scheduling</label>
+<div class="help" id="dailyScheduleStatus">Loading controller schedule…</div>
+<div class="actions"><button type="submit">Save daily schedule</button><button type="button" class="alt" id="dailyScheduleReload">Reload from ESP32</button></div>
+<div class="message" id="dailyScheduleMsg" role="status"></div>
+</form>
+</div>
+<div class="panel" style="margin-bottom:14px">
 <div class="eyebrow">SMARTTANK · OPERATING SETTINGS</div>
 <h2>Automatic filling & manual override</h2>
 <p class="muted">Change everyday pump thresholds and manual-run duration here. Changes are saved to the ESP32 and also appear in Management on its TFT screen.</p>
@@ -203,19 +238,6 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <section id="security" class="page"><div class="panel"><h2>Administrator security</h2><p class="muted">The password verifier and session state live on the ESP32-S3. No admin password is embedded in HTML or JavaScript.</p>
 <form id="securityForm"><label>Current admin password</label><input id="securityOld" type="password" required autocomplete="current-password"><label>New password</label><input id="securityNew" type="password" minlength="10" maxlength="64" required autocomplete="new-password"><button type="submit">Change administrator password</button><div id="securityMsg" class="message"></div></form><div class="divider"></div><button id="logout" class="alt" type="button">Log out</button></div></section>
 <section id="system" class="page">
-<div class="panel" style="margin-bottom:14px">
-<h2>Operating mode</h2>
-<p class="muted">Choose the same Management mode available on the TFT rotary menu. Pump safety restrictions remain active.</p>
-<div class="row"><div><label for="systemMode">Controller operating mode</label>
-<select id="systemMode">
-<option value="0">Alarm only</option>
-<option value="1">Automatic only</option>
-<option value="2">Auto + manual</option>
-<option value="3">All functions</option>
-</select></div></div>
-<button type="button" id="saveSystemMode">Save operating mode</button>
-<div class="message" id="systemModeMessage" role="status"></div>
-</div>
 <div class="panel" style="margin-bottom:14px">
 <div class="eyebrow">DEVICE DIAGNOSTICS</div><h2>System information</h2>
 <p class="muted">Live information from your ESP32-S3, matching the physical display's System Info and diagnostic counters.</p>
@@ -324,7 +346,7 @@ async function request(url,method,body){
   if(body){opts.headers["Content-Type"]="application/x-www-form-urlencoded";opts.body=new URLSearchParams(body);}
   if(url==="/api/operating-settings" && method==="POST")opts.headers["X-SmartTank-Settings"]="1";
   if(["/api/pump/start","/api/pump/stop","/api/auto"].includes(url) && method==="POST")opts.headers["X-SmartTank-Control"]="1";
-  if(["/api/display","/api/network-config","/api/wifi/scan","/save","/api/location","/api/system/retry","/api/system/action","/api/system/mode"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
+  if(["/api/display","/api/network-config","/api/wifi/scan","/save","/api/location","/api/system/retry","/api/system/action","/api/system/mode","/api/scheduler"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
   const res=await fetch(url,opts),txt=await res.text();
   if(!res.ok)throw Error(txt||("HTTP "+res.status));
   try{return JSON.parse(txt);}catch{return txt;}
@@ -433,7 +455,7 @@ function showPage(id){
  document.querySelectorAll("[data-page]").forEach(el=>el.classList.toggle("active",el.dataset.page===id));
  $("pageViewport").scrollTop=0;
  if(id!=="configuration")lastSafePage=id;
- if(id==="settings")refresh();
+ if(id==="settings"){refresh();loadOperatingMode();loadDailyScheduler();}
  if(id==="display")loadDisplay(true);
  if(id==="network")loadNetwork().catch(()=>{});
  if(id==="location")loadLocation().catch(()=>{});
@@ -575,6 +597,63 @@ async function refresh(){
     $("tankLinkState").textContent="Controller connection lost · water level unavailable";
   }
 }
+let scheduleDirty=false;
+let scheduleLoaded=false;
+let scheduleFetchBusy=false;
+async function loadOperatingMode(){
+ try{
+  const d=await request("/api/system/info");
+  if(!managementModeDirty && Number.isInteger(d.managementModeId))
+    $("systemMode").value=String(d.managementModeId);
+ }catch(err){$("systemModeMessage").textContent="Unable to load operating mode: "+err.message;}
+}
+async function loadDailyScheduler(force=false){
+ if(scheduleFetchBusy || (scheduleDirty&&!force))return;
+ scheduleFetchBusy=true;
+ try{
+  const d=await request("/api/scheduler");
+  // Don't overwrite edits made while an async request was in flight.
+  if(scheduleDirty&&!force)return;
+  $("dailyScheduleTime").value=String(d.hour).padStart(2,"0")+":"+String(d.minute).padStart(2,"0");
+  for(const input of document.querySelectorAll("[data-schedule-day]"))
+    input.checked=Boolean(d.days&(1<<Number(input.dataset.scheduleDay)));
+  $("dailyScheduleEnabled").checked=Boolean(d.enabled);
+  $("dailyScheduleStatus").textContent=
+   (d.enabled?"Schedule enabled":"Schedule disabled")+" · "+
+   (d.modeAllowsSchedule?"Mode permits scheduled filling":"Choose Alarm only or All functions to run the schedule")+" · "+
+   (d.clockReady?"Clock synchronized":"Waiting for valid NTP time");
+  scheduleLoaded=true;scheduleDirty=false;
+ }catch(err){$("dailyScheduleStatus").textContent="Cannot load schedule: "+err.message;}
+ finally{scheduleFetchBusy=false;}
+}
+$("dailyScheduleForm").addEventListener("input",()=>scheduleDirty=true);
+$("dailyScheduleForm").addEventListener("change",()=>scheduleDirty=true);
+$("dailyScheduleReload").onclick=async()=>{
+ if(scheduleDirty&&!confirm("Discard unsaved schedule edits and reload ESP32 settings?"))return;
+ scheduleDirty=false;await loadDailyScheduler(true);
+};
+$("dailyScheduleForm").onsubmit=async e=>{
+ e.preventDefault();
+ if(!scheduleLoaded){$("dailyScheduleMsg").textContent="Load the controller schedule first.";return;}
+ const time=$("dailyScheduleTime").value;
+ if(!/^\d\d:\d\d$/.test(time)){$("dailyScheduleMsg").textContent="Enter a valid local time.";return;}
+ const [hour,minute]=time.split(":").map(Number);
+ let mask=0;
+ for(const input of document.querySelectorAll("[data-schedule-day]"))
+  if(input.checked)mask|=1<<Number(input.dataset.scheduleDay);
+ if($("dailyScheduleEnabled").checked&&mask===0){
+  $("dailyScheduleMsg").textContent="Select at least one day.";return;
+ }
+ try{
+  $("dailyScheduleMsg").textContent=await request("/api/scheduler","POST",{
+   hour:String(hour),minute:String(minute),days:String(mask),
+   enabled:$("dailyScheduleEnabled").checked?"1":"0"
+  });
+  scheduleDirty=false;
+  await loadDailyScheduler(true);
+ }catch(err){$("dailyScheduleMsg").textContent="Schedule save failed: "+err.message;}
+};
+
 let managementModeDirty=false;
 $("systemMode").addEventListener("change",()=>managementModeDirty=true);
 $("saveSystemMode").onclick=async()=>{
@@ -582,7 +661,8 @@ $("saveSystemMode").onclick=async()=>{
   $("systemModeMessage").textContent=await request("/api/system/mode","POST",
     {mode:$("systemMode").value});
   managementModeDirty=false;
-  await loadSystemInfo();
+  await loadOperatingMode();
+  await loadDailyScheduler();
  }catch(err){$("systemModeMessage").textContent="Mode change failed: "+err.message;}
 };
 let retryTimeEditing=false;
@@ -969,7 +1049,7 @@ $("locationForm").onsubmit=async e=>{
  weather();
  }catch(err){$("locationMsg").textContent=err.message+" (Internet access is required to search locations.)";}
 };
-setInterval(()=>{if(!$("app").classList.contains("hidden")){refresh();weather();if($("system").classList.contains("active"))loadSystemInfo();}},2000);
+setInterval(()=>{if(!$("app").classList.contains("hidden")){refresh();weather();if($("system").classList.contains("active"))loadSystemInfo();if($("settings").classList.contains("active")){loadDailyScheduler();if(!managementModeDirty)loadOperatingMode();}}},2000);
 setInterval(()=>{
  if(!$("app").classList.contains("hidden")&&!displayDirty){
   loadDisplay();

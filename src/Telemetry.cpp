@@ -1,12 +1,14 @@
 #include "Telemetry.h"
+#include "AcMonitor.h"
 #include <Arduino.h>
 #include <math.h>
 
 static unsigned long s_bootMs = 0;
 
-void telemetryInit() { s_bootMs = millis(); }
+void telemetryInit() { s_bootMs = millis(); acMonitorInit(); }
 
 void telemetryTick() {
+  acMonitorTick();
   // CPU percentage is deliberately not guessed. Accurate usage requires
   // FreeRTOS run-time statistics to be enabled with a suitable timer source.
 }
@@ -36,7 +38,7 @@ float telemetryChipTempC() { return temperatureRead(); }
 uint32_t telemetryUptimeSeconds() { return (millis() - s_bootMs) / 1000UL; }
 uint32_t telemetryCpuFrequencyMHz() { return ESP.getCpuFreqMHz(); }
 
-float telemetryAcVoltage() { return NAN; }
-float telemetryAcCurrent() { return NAN; }
+float telemetryAcVoltage() { return acMonitorVoltageRms(); }
+float telemetryAcCurrent() { return acMonitorCurrentRms(); }
 float telemetryEspVoltage() { return NAN; }
 float telemetryEspCurrent() { return NAN; }

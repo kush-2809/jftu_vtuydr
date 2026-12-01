@@ -5,6 +5,7 @@
 #include "WiFiManager.h"
 #include "FeatureControl.h"
 #include "Management.h"
+#include "TankSettings.h"
 #include "DisplayOrientation.h"
 #include <WiFi.h>
 
@@ -40,7 +41,10 @@ void uiMenuDraw(const char* title, int /*unused*/) {
   canvas.setTextSize(1);
   canvas.setTextColor(t.accent, t.headerBg);
   canvas.setCursor(18, 9);
-  canvas.print("SMARTTANK / MENU");
+  // Use the configured name throughout the TFT menu, not a hard-coded label.
+  const String menuBrand = tankDisplayName();
+  canvas.print(menuBrand.length() > 27 ? menuBrand.substring(0, 25) + ".." : menuBrand);
+  canvas.print(" / MENU");
   canvas.setTextColor(t.fg, t.headerBg);
   canvas.setCursor(18, 21);
   canvas.print(title);
@@ -168,7 +172,7 @@ void uiSystemInfoDraw() {
       canvas.setTextColor(t.fg,t.bg);canvas.setCursor(93,yy);canvas.print(value);
     }y+=18;
   };
-  line("Device","SmartTank S3");line("Firmware","v1.1.1");line("MAC",macStr);
+  line("Device",tankDisplayName());line("Firmware","v1.1.1");line("MAC",macStr);
   line("Serial",serial);line("IP",wifiManagerGetIP());
   line("Display",String(W)+" x "+String(H));
   line("Orientation",displayRotationName(displayRotation()));

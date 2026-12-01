@@ -239,7 +239,7 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 </form></div>
 <div class="panel">
 <h2>Backup and recovery</h2>
-<p class="muted">Download a tank-settings backup before flashing or changing partitions. Restore a saved backup here after administrator unlock. This covers tank count, total litres, sensor height, ON/OFF thresholds and manual override time—not Wi-Fi credentials or passwords.</p>
+<p class="muted">Download a tank-settings backup before flashing or changing partitions. Restore a saved backup here after administrator unlock. This includes controller name, tank count, total litres, sensor height, ON/OFF thresholds and manual override time—not Wi-Fi credentials or passwords.</p>
 <div class="actions"><button type="button" class="alt" id="downloadBackupAdmin">Download tank settings</button></div>
 <label for="restoreBackupFile">Restore from SmartTank JSON backup</label>
 <input type="file" accept=".json,application/json" id="restoreBackupFile">
@@ -621,7 +621,16 @@ $("restoreBackupBtn").onclick=async()=>{
     on:String(on),off:String(off),minutes:String(mins),
     revision:String(current.settingsRevision)
   });
-  tankDirty=false;operatingDirty=false;
+  // Older backup files omit branding; preserve current name in that case.
+  if(typeof backup.brandName==="string" && backup.brandName.length &&
+      backup.brandName.length<=32 &&
+      typeof backup.brandTagline==="string" && backup.brandTagline.length<=64 &&
+      typeof backup.brandSubtitle==="string" && backup.brandSubtitle.length<=80){
+    await request("/api/branding","POST",{
+      name:backup.brandName,tagline:backup.brandTagline,subtitle:backup.brandSubtitle
+    });
+  }
+  tankDirty=false;operatingDirty=false;brandingDirty=false;
   await refresh();
   $("backupRestoreMsg").textContent="Tank configuration restored to ESP32. Check values in Settings.";
   input.value="";
@@ -638,6 +647,7 @@ $("downloadBackup").onclick=async()=>{
    savedAt:new Date().toISOString(),
    tankCount:d.tankCount,capacityLitres:d.capacity,heightCm:d.height,
    autoOn:d.autoOn,autoOff:d.autoOff,overrideMinutes:d.overrideMinutes,
+   brandName:d.brandName,brandTagline:d.brandTagline,brandSubtitle:d.brandSubtitle,
    revision:d.settingsRevision
   };
   const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});

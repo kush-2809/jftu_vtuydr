@@ -241,7 +241,7 @@ void handleSystemInfo() {
   json += ",\"managementModeId\":"+String((int)managementMode());
   // No numeric values are exposed until independently calibrated and valid.
   json += ",\"acVoltageModel\":\"ZMPT101B\"";
-  json += ",\"acCurrentModel\":\"ACS712-compatible\"";
+  json += ",\"acCurrentModel\":\"ACS712-30A\"";
   json += ",\"acVoltageStatus\":\"" + String(acMonitorStatusText(acMonitorVoltageStatus())) + "\"";
   json += ",\"acCurrentStatus\":\"" + String(acMonitorStatusText(acMonitorCurrentStatus())) + "\"";
   if (isfinite(telemetryAcVoltage()) && acMonitorVoltageStatus()==AcMonitorStatus::Ready)

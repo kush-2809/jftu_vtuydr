@@ -59,6 +59,7 @@ void handleRoot() {
   server.send_P(200, "text/html; charset=utf-8", SMARTTANK_PORTAL_HTML);
 }
 
+String escapeJson(const String& value);
 void handleStatus() {
   // Monitoring is public on the local portal; mutating routes remain admin-only.
   String json = "{";
@@ -67,6 +68,9 @@ void handleStatus() {
   json += ",\"volume\":" + String(waterVolumeLitres, 1);
   json += ",\"capacity\":" + String(tankCapacityLitres, 1);
   json += ",\"tankCount\":" + String(tankConfiguredCount());
+  json += ",\"brandName\":\"" + escapeJson(tankDisplayName()) + "\"";
+  json += ",\"brandTagline\":\"" + escapeJson(tankDisplayTagline()) + "\"";
+  json += ",\"brandSubtitle\":\"" + escapeJson(tankDisplaySubtitle()) + "\"";
   json += ",\"settingsRevision\":" + String(tankSettingsRevision());
   json += ",\"height\":" + String(tankHeightCm, 1);
   json += ",\"pumpOn\":" + String(manualPumpState ? "true" : "false");
@@ -184,6 +188,26 @@ bool localPortalActionAllowed() {
     return false;
   }
   return true;
+}
+
+// Branding is sensitive Configuration data and requires ESP32 admin session.
+void handleBrandingSave() {
+  if (!portalAuthCheck(server)) return;
+  if (!server.hasArg("name") || !server.hasArg("tagline") || !server.hasArg("subtitle")) {
+    sendMessage(400, "Name, heading and description are required."); return;
+  }
+  String name=server.arg("name"), tagline=server.arg("tagline"), subtitle=server.arg("subtitle");
+  name.trim();tagline.trim();subtitle.trim();
+  if (!name.length() || name.length()>32 || tagline.length()>64 ||
+      subtitle.length()>80 || name.indexOf('\n')>=0 || name.indexOf('\r')>=0 ||
+      tagline.indexOf('\n')>=0 || tagline.indexOf('\r')>=0 ||
+      subtitle.indexOf('\n')>=0 || subtitle.indexOf('\r')>=0) {
+    sendMessage(400,"Invalid branding fields (name 1-32 characters).");return;
+  }
+  if (!tankSaveBranding(name,tagline,subtitle)) {
+    sendMessage(500,"Unable to store branding in flash.");return;
+  }
+  sendMessage(200,"Branding saved to portal and TFT.");
 }
 
 // Installation/calibration remains protected by the administrator password.
@@ -605,6 +629,7 @@ void webPortalConfigure() {
   server.on("/api/pump/stop", HTTP_POST, handlePumpStop);
   server.on("/api/auto", HTTP_POST, handleAutoMode);
   server.on("/api/settings", HTTP_POST, handleSettings);
+  server.on("/api/branding", HTTP_POST, handleBrandingSave);
   server.on("/api/operating-settings", HTTP_POST, handleOperatingSettings);
   server.on(
     "/api/network-config",

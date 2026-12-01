@@ -9,6 +9,27 @@
 // TANK SETTINGS + WATER LEVEL CALCULATION
 // ==========================================
 // Aggregate capacity assumes connected tanks have a common level.
+static String brandingName = "SmartTank";
+static String brandingTagline = "SMART HOME · WATER MANAGEMENT";
+static String brandingSubtitle = "Local water monitoring & control";
+const String& tankDisplayName() { return brandingName; }
+const String& tankDisplayTagline() { return brandingTagline; }
+const String& tankDisplaySubtitle() { return brandingSubtitle; }
+bool tankSaveBranding(const String& name, const String& tagline, const String& subtitle) {
+  if (!name.length() || name.length() > 32 || tagline.length() > 64 ||
+      subtitle.length() > 80) return false;
+  // Separate Preferences namespace: updating identity cannot reset threshold data.
+  Preferences p;
+  if (!p.begin("tank-brand", false)) return false;
+  bool ok = p.putString("name", name) == name.length() &&
+            p.putString("tagline", tagline) == tagline.length() &&
+            p.putString("subtitle", subtitle) == subtitle.length();
+  p.end();
+  if (ok) {
+    brandingName=name;brandingTagline=tagline;brandingSubtitle=subtitle;
+  }
+  return ok;
+}
 static uint8_t configuredTankCount = 1;
 static uint32_t persistedSettingsRevision = 0;
 uint32_t tankSettingsRevision() { return persistedSettingsRevision; }
@@ -20,6 +41,18 @@ void tankSetConfiguredCount(uint8_t count) {
 
 
 void loadTankSettings() {
+  {
+    Preferences p;
+    if (p.begin("tank-brand", true)) {
+      brandingName = p.getString("name", "SmartTank");
+      brandingTagline = p.getString("tagline", "SMART HOME · WATER MANAGEMENT");
+      brandingSubtitle = p.getString("subtitle", "Local water monitoring & control");
+      p.end();
+      if (!brandingName.length() || brandingName.length()>32) brandingName="SmartTank";
+      if (brandingTagline.length()>64) brandingTagline="";
+      if (brandingSubtitle.length()>80) brandingSubtitle="";
+    }
+  }
   tankPrefs.begin("tank-config", false);
   const bool hasSavedThresholds = tankPrefs.isKey("auto-on") && tankPrefs.isKey("auto-off");
   persistedSettingsRevision = tankPrefs.getUInt("revision", 0);

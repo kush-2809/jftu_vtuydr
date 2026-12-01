@@ -168,8 +168,6 @@ void drawPortrait(const Theme& t, const WeatherSnapshot& weather) {
     char temp[20]; snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
     text(121, 66, temp, 2, t.fg, t.panel);
     drawWeatherIcon(215, 64, weather.weatherCode, t);
-    text(178, 82, shorten(String(weatherConditionLabel(weather.weatherCode)), 9),
-        1, t.accent, t.panel);
   } else text(121, 68, "WEATHER --", 1, t.warn, t.panel);
 
   card(8, 95, 224, 142, t);

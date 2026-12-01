@@ -275,7 +275,7 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 </div>
 <div class="divider"></div>
 <h2>AC electrical monitoring</h2>
-<p class="muted">Hardware recognized: ZMPT101B voltage module and ACS712-compatible current module. Readings remain disabled until a safe ADC interface, wiring and calibration are confirmed.</p>
+<p class="muted">Hardware recognized: ZMPT101B voltage module and ACS712-30A current module. Readings remain disabled until a safe ADC interface, wiring and calibration are confirmed.</p>
 <div class="row">
 <div class="help"><small>AC VOLTAGE · ZMPT101B</small>
 <div class="value" id="systemAcVoltage">Not connected</div>

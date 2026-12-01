@@ -111,6 +111,7 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <button type="button" data-page="settings">Settings</button>
 <button type="button" data-page="wifi">Wi-Fi</button>
 <button type="button" data-page="network">Network</button>
+<button type="button" data-page="system">System</button>
 <button type="button" data-page="location">Time & Weather</button>
 <button type="button" data-page="security">Security</button>
 <button type="button" data-page="configuration">Configuration <span aria-hidden="true">🔒</span></button>
@@ -120,7 +121,7 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <div id="retryAlert" class="panel alert hidden" style="margin-bottom:14px">
 <strong>Water supply not detected</strong><p>The pump was stopped because the tank level did not rise. SmartTank will retry according to your schedule.</p>
 <div id="retryLabel" class="muted">Next retry</div><div id="retryCountdown" class="count">--:--:--</div>
-<small>To change the retry time, use System Retry on the TFT display.</small>
+<small>Retry schedule can also be changed in the System tab.</small>
 </div>
 <div class="grid">
 <div class="panel span2" id="overviewTank">
@@ -201,6 +202,50 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <button type="submit">Find city and save time settings</button><div id="locationMsg" class="message"></div></form><div class="divider"></div><div class="weather"><div class="value" id="weatherTemperature">--°C</div><div><div id="weatherDescription">Weather unavailable</div><div class="muted" id="locationClock">--:--:--</div><div class="muted" id="weatherDevice">Display weather: checking...</div></div></div><div class="help">Weather needs internet access on the device viewing this webpage. It cannot be fetched via an offline-only setup hotspot. Time-zone offset is saved for the selected location; daylight-saving changes may need re-selection.</div></div></section>
 <section id="security" class="page"><div class="panel"><h2>Administrator security</h2><p class="muted">The password verifier and session state live on the ESP32-S3. No admin password is embedded in HTML or JavaScript.</p>
 <form id="securityForm"><label>Current admin password</label><input id="securityOld" type="password" required autocomplete="current-password"><label>New password</label><input id="securityNew" type="password" minlength="10" maxlength="64" required autocomplete="new-password"><button type="submit">Change administrator password</button><div id="securityMsg" class="message"></div></form><div class="divider"></div><button id="logout" class="alt" type="button">Log out</button></div></section>
+<section id="system" class="page">
+<div class="panel" style="margin-bottom:14px">
+<div class="eyebrow">DEVICE DIAGNOSTICS</div><h2>System information</h2>
+<p class="muted">Live information from your ESP32-S3, matching the physical display's System Info and diagnostic counters.</p>
+<div class="row">
+<div><small>Firmware</small><div id="systemFirmware" class="value">--</div></div>
+<div><small>Device</small><div id="systemDevice" class="value">--</div></div>
+<div><small>IP address</small><div id="systemIp">--</div></div>
+<div><small>Display resolution</small><div id="systemDisplay">--</div></div>
+<div><small>CPU frequency</small><div id="systemCpu">--</div></div>
+<div><small>Free heap</small><div id="systemHeap">--</div></div>
+<div><small>Uptime</small><div id="systemUptime">--</div></div>
+<div><small>MAC address</small><div id="systemMac">--</div></div>
+<div><small>Serial</small><div id="systemSerial">--</div></div>
+</div>
+<div class="divider"></div>
+<div class="row">
+<div><small>LoRa packets</small><div id="systemPackets">--</div></div>
+<div><small>Sensor errors</small><div id="systemErrors">--</div></div>
+<div><small>Invalid packets</small><div id="systemInvalid">--</div></div>
+<div><small>LoRa signal RSSI / SNR</small><div id="systemSignal">--</div></div>
+</div>
+<div class="message" id="systemInfoMessage" role="status"></div>
+<button type="button" class="alt" id="systemRefresh">Refresh system information</button>
+</div>
+<div class="panel" style="margin-bottom:14px">
+<h2>System retry schedule</h2>
+<p class="muted">Choose the local time at which the controller attempts its next water-supply retry. An accurate NTP clock is required. Clearing restores automatic retry intervals.</p>
+<div class="help"><strong id="retrySystemState">Checking retry state…</strong>
+<div id="retrySystemTime" class="count">--:--:--</div><small id="retrySystemFailures">--</small></div>
+<form id="retryForm">
+<div class="row"><div><label for="retryScheduleTime">Manual retry time (24-hour)</label><input id="retryScheduleTime" type="time" required></div></div>
+<div class="actions"><button type="submit">Save retry time</button><button type="button" class="alt" id="clearRetryTime">Use automatic retry timing</button></div>
+<div id="retrySystemMessage" class="message" role="status"></div>
+</form>
+</div>
+<div class="panel">
+<h2>System maintenance</h2>
+<p class="muted">Clear diagnostic counters or restart the device without erasing tank thresholds, stored Wi-Fi or calibration.</p>
+<div class="actions"><button type="button" class="alt" id="clearDiagnostics">Clear diagnostics</button><button type="button" class="danger" id="rebootDevice">Reboot ESP32</button></div>
+<div id="maintenanceMessage" class="message" role="status"></div>
+<p class="muted">Factory reset permanently erases saved settings and is available only inside protected Configuration.</p>
+</div>
+</section>
 <section id="configuration" class="page">
 <div class="panel" style="margin-bottom:14px">
 <div class="eyebrow">SMARTTANK · ADMINISTRATION</div><h2>Tank configuration</h2>
@@ -237,6 +282,12 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <div class="help" id="tankPreview">Configured system capacity will appear here.</div>
 <button type="submit">Save tank configuration</button><div id="settingsmsg" class="message" role="status"></div>
 </form></div>
+<div class="panel" style="margin-bottom:14px">
+<h2>Factory reset</h2><p class="muted">Danger: erases stored tank settings, controller name, thresholds, Wi-Fi credentials and administrator password. The ESP32 will restart in setup mode.</p>
+<label for="factoryConfirm">Type ERASE ALL SETTINGS to confirm</label><input id="factoryConfirm" autocomplete="off" placeholder="ERASE ALL SETTINGS">
+<button type="button" class="danger" id="factoryReset">Erase all device settings</button>
+<div class="message" id="factoryMessage" role="status"></div>
+</div>
 <div class="panel">
 <h2>Backup and recovery</h2>
 <p class="muted">Download a tank-settings backup before flashing or changing partitions. Restore a saved backup here after administrator unlock. This includes controller name, tank count, total litres, sensor height, ON/OFF thresholds and manual override time—not Wi-Fi credentials or passwords.</p>
@@ -260,7 +311,7 @@ async function request(url,method,body){
   if(body){opts.headers["Content-Type"]="application/x-www-form-urlencoded";opts.body=new URLSearchParams(body);}
   if(url==="/api/operating-settings" && method==="POST")opts.headers["X-SmartTank-Settings"]="1";
   if(["/api/pump/start","/api/pump/stop","/api/auto"].includes(url) && method==="POST")opts.headers["X-SmartTank-Control"]="1";
-  if(["/api/display","/api/network-config","/api/wifi/scan","/save","/api/location"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
+  if(["/api/display","/api/network-config","/api/wifi/scan","/save","/api/location","/api/system/retry","/api/system/action"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
   const res=await fetch(url,opts),txt=await res.text();
   if(!res.ok)throw Error(txt||("HTTP "+res.status));
   try{return JSON.parse(txt);}catch{return txt;}
@@ -373,6 +424,7 @@ function showPage(id){
  if(id==="display")loadDisplay(true);
  if(id==="network")loadNetwork().catch(()=>{});
  if(id==="location")loadLocation().catch(()=>{});
+ if(id==="system")loadSystemInfo();
 }
 async function switchPage(id){
  if(id!=="configuration"){
@@ -510,6 +562,88 @@ async function refresh(){
     $("tankLinkState").textContent="Controller connection lost · water level unavailable";
   }
 }
+let retryTimeEditing=false;
+let savedRetryHour=null,savedRetryMinute=null;
+let activeSystemTab=false;
+function durationClock(seconds) {
+ seconds=Math.max(0,Math.floor(Number(seconds)||0));
+ return [Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60]
+  .map(x=>String(x).padStart(2,"0")).join(":");
+}
+async function loadSystemInfo(){
+ try{
+  const d=await request("/api/system/info");
+  const fields={
+    systemFirmware:d.firmware,systemDevice:d.device,systemIp:d.ip,
+    systemDisplay:d.display,systemCpu:d.cpuMHz+" MHz",
+    systemHeap:d.heapFreeKb+" / "+d.heapTotalKb+" KB free / total",
+    systemUptime:durationClock(d.uptimeSeconds),
+    systemMac:d.mac,systemSerial:d.serial,
+    systemPackets:d.packetsReceived,systemErrors:d.sensorErrors,
+    systemInvalid:d.invalidPackets,
+    systemSignal:d.loraRSSI+" dBm / "+d.loraSNR+" dB"
+  };
+  for(const [id,value] of Object.entries(fields))$(id).textContent=value??"--";
+  $("retrySystemState").textContent=d.retryFailures>0?"Water rise not detected · retry pending":"No water-supply alert";
+  $("retrySystemTime").textContent=d.retryFailures>0?durationClock(d.retrySeconds):"--:--:--";
+  $("retrySystemFailures").textContent=d.retryFailures+" failed attempts · "+
+    (d.retryEnabled?"Manual retry time enabled":"Automatic retry intervals")+
+    (d.timeValid?"":" · NTP clock not synchronized");
+  if(!retryTimeEditing && (savedRetryHour!==d.retryHour ||
+       savedRetryMinute!==d.retryMinute || !$("retryScheduleTime").value)){
+    $("retryScheduleTime").value=String(d.retryHour).padStart(2,"0")+":"+
+      String(d.retryMinute).padStart(2,"0");
+    savedRetryHour=d.retryHour;savedRetryMinute=d.retryMinute;
+  }
+  $("systemInfoMessage").textContent="";
+ }catch(err){$("systemInfoMessage").textContent="Cannot load ESP32 system info: "+err.message;}
+}
+$("retryScheduleTime").addEventListener("input",()=>retryTimeEditing=true);
+$("systemRefresh").onclick=loadSystemInfo;
+$("retryForm").onsubmit=async e=>{
+ e.preventDefault();
+ const value=$("retryScheduleTime").value;
+ if(!/^\d\d:\d\d$/.test(value)){$("retrySystemMessage").textContent="Select a valid time.";return;}
+ const [hour,minute]=value.split(":").map(Number);
+ if(hour>23||minute>59){$("retrySystemMessage").textContent="Invalid 24-hour time.";return;}
+ try{
+  $("retrySystemMessage").textContent=await request("/api/system/retry","POST",
+   {action:"set",hour:String(hour),minute:String(minute)});
+  retryTimeEditing=false;await loadSystemInfo();
+ }catch(err){$("retrySystemMessage").textContent="Retry setting failed: "+err.message;}
+};
+$("clearRetryTime").onclick=async()=>{
+ if(!confirm("Clear the scheduled retry time and restore automatic intervals?"))return;
+ try{
+  $("retrySystemMessage").textContent=await request("/api/system/retry","POST",{action:"clear"});
+  retryTimeEditing=false;await loadSystemInfo();
+ }catch(err){$("retrySystemMessage").textContent="Clear failed: "+err.message;}
+};
+$("clearDiagnostics").onclick=async()=>{
+ if(!confirm("Clear LoRa packet and sensor error counters? This will not erase saved settings."))return;
+ try{
+  $("maintenanceMessage").textContent=await request("/api/system/action","POST",
+   {action:"clear-diagnostics",confirm:"YES"});
+  await loadSystemInfo();
+ }catch(err){$("maintenanceMessage").textContent="Clear failed: "+err.message;}
+};
+$("rebootDevice").onclick=async()=>{
+ if(!confirm("Reboot the ESP32 controller now? The pump output will turn off during restart."))return;
+ try{$("maintenanceMessage").textContent=await request("/api/system/action","POST",
+  {action:"reboot",confirm:"YES"});}
+ catch(err){$("maintenanceMessage").textContent="Reboot request: "+err.message;}
+};
+$("factoryReset").onclick=async()=>{
+ if(adminRequired())return;
+ if($("factoryConfirm").value!=="ERASE ALL SETTINGS"){
+  $("factoryMessage").textContent="Type ERASE ALL SETTINGS exactly to continue.";return;
+ }
+ if(!confirm("LAST WARNING: erase all stored tank, Wi-Fi, retry and authentication settings?"))return;
+ try{$("factoryMessage").textContent=await request("/api/system/factory-reset","POST",
+   {confirm:"ERASE ALL SETTINGS"});}
+ catch(err){$("factoryMessage").textContent="Factory reset failed: "+err.message;}
+};
+
 let manualCountdownSnapshot={active:false,remaining:0,at:0};
 function manualTimerFormat(sec){
  sec=Math.max(0,Math.ceil(sec));
@@ -810,7 +944,7 @@ $("locationForm").onsubmit=async e=>{
  weather();
  }catch(err){$("locationMsg").textContent=err.message+" (Internet access is required to search locations.)";}
 };
-setInterval(()=>{if(!$("app").classList.contains("hidden")){refresh();weather();}},2000);
+setInterval(()=>{if(!$("app").classList.contains("hidden")){refresh();weather();if($("system").classList.contains("active"))loadSystemInfo();}},2000);
 setInterval(()=>{
  if(!$("app").classList.contains("hidden")&&!displayDirty){
   loadDisplay();

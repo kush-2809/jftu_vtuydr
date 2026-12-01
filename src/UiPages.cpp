@@ -6,7 +6,8 @@
 #include "DisplayEngine.h"
 #include "SmartTankState.h"
 #include "Buzzer.h"           // ← ADD THIS LINE
-#include "Telemetry.h"        // (from the last drop)
+#include "Telemetry.h"
+#include "AcMonitor.h"        // (from the last drop)
 #include "WiFiManager.h"
 #include "Management.h"
 #include "FeatureControl.h"
@@ -492,8 +493,11 @@ void uiTelemetryDraw() {
   const bool acCurrentReady = isfinite(telemetryAcCurrent());
   const bool espVoltageReady = isfinite(telemetryEspVoltage());
   const bool espCurrentReady = isfinite(telemetryEspCurrent());
-  row(220, "AC voltage", acVoltageReady ? String(telemetryAcVoltage(), 1) + " V" : "Sensor not fitted", t.warn);
-  row(237, "AC current", acCurrentReady ? String(telemetryAcCurrent(), 2) + " A" : "Sensor not fitted", t.warn);
+  // Never show 0 V / 0 A when a sensor is disconnected or uncalibrated.
+  const char* voltageStatus = acMonitorStatusText(acMonitorVoltageStatus());
+  const char* currentStatus = acMonitorStatusText(acMonitorCurrentStatus());
+  row(220, "AC voltage", acVoltageReady ? String(telemetryAcVoltage(), 1) + " V" : String(voltageStatus), t.warn);
+  row(237, "AC current", acCurrentReady ? String(telemetryAcCurrent(), 3) + " A" : String(currentStatus), t.warn);
   row(254, "ESP V / A", (espVoltageReady && espCurrentReady)
        ? String(telemetryEspVoltage(), 2) + " V / " + String(telemetryEspCurrent(), 2) + " A"
        : "Sensor not fitted", t.warn);

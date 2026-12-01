@@ -103,7 +103,7 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <button type="submit">Save new password</button></form><div id="changeMsg" class="message"></div>
 </section>
 <div id="app">
-<header class="top panel"><div class="brand"><img class="brand-logo" src="/logo.png" alt="SmartTank logo" onerror="this.hidden=true;document.getElementById('brandFallback').hidden=false"><span class="brand-icon-fallback" id="brandFallback" hidden>ST</span><div><div class="eyebrow">SMART HOME · WATER MANAGEMENT</div><h1>SmartTank</h1><div class="muted">Local water monitoring & control</div></div></div>
+<header class="top panel"><div class="brand"><img class="brand-logo" src="/logo.png" alt="SmartTank logo" onerror="this.hidden=true;document.getElementById('brandFallback').hidden=false"><span class="brand-icon-fallback" id="brandFallback" hidden>ST</span><div><div class="eyebrow" id="brandTagline">SMART HOME · WATER MANAGEMENT</div><h1 id="brandName">SmartTank</h1><div class="muted" id="brandSubtitle">Local water monitoring & control</div></div></div>
 <div style="text-align:right"><div class="chip" id="net">Connecting…</div><div class="muted" id="clock" style="margin-top:8px">--:--:--</div></div></header>
 <nav class="nav" aria-label="Sections">
 <button type="button" data-page="overview" class="active">Overview</button>
@@ -207,6 +207,15 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <p class="muted">Set installed tank count, total storage and sensor calibration. For pump thresholds and manual override, use the Settings tab.</p>
 <div class="help" id="adminState">Administrator is locked</div>
 <div class="actions"><button type="button" id="unlockAdmin">Unlock configuration</button><button type="button" class="alt" id="lockAdmin">Lock administrator</button></div>
+</div>
+<div class="panel" style="margin-bottom:14px">
+<h2>Customize controller identity</h2>
+<p class="muted">This name is also displayed on the physical TFT. Changes survive restarts and firmware uploads that preserve NVS.</p>
+<form id="brandingForm"><div class="row">
+<div><label for="configBrandName">Tank or controller name</label><input id="configBrandName" maxlength="32" required placeholder="SmartTank"></div>
+<div><label for="configBrandTagline">Small heading above name</label><input id="configBrandTagline" maxlength="64" placeholder="SMART HOME · WATER MANAGEMENT"></div>
+<div><label for="configBrandSubtitle">Subtitle below name</label><input id="configBrandSubtitle" maxlength="80" placeholder="Local water monitoring & control"></div>
+</div><button type="submit">Save controller name</button><div class="message" id="brandingMsg" role="status"></div></form>
 </div>
 <div class="panel" style="margin-bottom:14px">
 <h2>Tank installation</h2>
@@ -449,7 +458,18 @@ function fmt(sec){
 async function refresh(){
   if($("app").classList.contains("hidden"))return;
   try{
-    const d=await request("/api/status");$("level").textContent=d.sensorConnected&&d.sensorValid&&d.levelValid?d.level.toFixed(1)+"%":"--%";
+    const d=await request("/api/status");
+    $("brandName").textContent=d.brandName||"SmartTank";
+    $("brandTagline").textContent=d.brandTagline||"";
+    $("brandSubtitle").textContent=d.brandSubtitle||"";
+    document.title=(d.brandName||"SmartTank")+" · Control Center";
+    if(!brandingDirty){
+      for(const [id,val] of Object.entries({
+        configBrandName:d.brandName,configBrandTagline:d.brandTagline,
+        configBrandSubtitle:d.brandSubtitle
+      }))if(document.activeElement!==$(id))$(id).value=val||"";
+    }
+    $("level").textContent=d.sensorConnected&&d.sensorValid&&d.levelValid?d.level.toFixed(1)+"%":"--%";
     $("volume").textContent=d.sensorConnected&&d.sensorValid&&d.levelValid?d.volume.toFixed(0)+" / "+d.capacity.toFixed(0)+" L":"Level unavailable";
     $("pump").textContent=d.pumpOn?"ON":"OFF";$("pumpmode").textContent=d.override?"Manual override":d.autoState;
     updateManualCountdown(d);
@@ -533,6 +553,20 @@ $("pumpStart").onclick=()=>controllerAction("/api/pump/start",{});
 $("pumpStop").onclick=()=>controllerAction("/api/pump/stop",{});
 $("autoOn").onclick=()=>controllerAction("/api/auto",{enabled:"1"});
 $("autoOff").onclick=()=>controllerAction("/api/auto",{enabled:"0"});
+let brandingDirty=false;
+$("brandingForm").addEventListener("input",()=>brandingDirty=true);
+$("brandingForm").onsubmit=async e=>{
+ e.preventDefault();if(adminRequired())return;
+ const name=$("configBrandName").value.trim(),tagline=$("configBrandTagline").value.trim(),
+       subtitle=$("configBrandSubtitle").value.trim();
+ if(!name||name.length>32||tagline.length>64||subtitle.length>80){
+  $("brandingMsg").textContent="Name must be 1-32 characters.";return;
+ }
+ try{
+  $("brandingMsg").textContent=await request("/api/branding","POST",{name,tagline,subtitle});
+  brandingDirty=false;await refresh();
+ }catch(err){$("brandingMsg").textContent="Save failed: "+err.message;}
+};
 $("tankForm").onsubmit=async e=>{
  e.preventDefault();
  if(adminRequired())return;

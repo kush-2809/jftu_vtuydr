@@ -81,7 +81,7 @@ void drawHeader() {
   canvas.setCursor(8, 11);
   // Avoid colliding with reserved LoRa/Wi-Fi indicators on compact TFT.
   const String& name=tankDisplayName();
-  const int maxChars=W>H?20:11;
+  const int maxChars=W>H?17:11;
   if(name.length() > (unsigned)maxChars) {
     canvas.setTextSize(1);
     canvas.setCursor(8, 15);

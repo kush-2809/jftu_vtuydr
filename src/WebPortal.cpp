@@ -237,6 +237,7 @@ void handleSystemInfo() {
   json += ",\"loraRSSI\":"+String(lastRSSI);
   json += ",\"loraSNR\":"+String(lastSNR,1);
   json += ",\"retryFailures\":"+String(pumpFailedAttemptCount());
+  json += ",\"managementModeId\":"+String((int)managementMode());
   json += ",\"retryEnabled\":"+String(pumpRetryManualTimeEnabled()?"true":"false");
   json += ",\"retryHour\":"+String(pumpRetryManualHour());
   json += ",\"retryMinute\":"+String(pumpRetryManualMinute());

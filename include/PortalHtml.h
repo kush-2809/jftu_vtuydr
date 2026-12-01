@@ -244,13 +244,14 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-let adminActive=false, pendingPage="overview";
+let adminActive=false, pendingPage="overview", lastSafePage="overview", authCheckSerial=0;
 let loc={city:"",country:"",lat:0,lon:0,tz:"",offset:330}, weatherUpdated=0;
 async function request(url,method,body){
   const opts={method:method||"GET",cache:"no-store",credentials:"same-origin",headers:{}};
   if(body){opts.headers["Content-Type"]="application/x-www-form-urlencoded";opts.body=new URLSearchParams(body);}
   if(url==="/api/operating-settings" && method==="POST")opts.headers["X-SmartTank-Settings"]="1";
   if(["/api/pump/start","/api/pump/stop","/api/auto"].includes(url) && method==="POST")opts.headers["X-SmartTank-Control"]="1";
+  if(["/api/display","/api/network-config","/api/wifi/scan","/save","/api/location"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
   const res=await fetch(url,opts),txt=await res.text();
   if(!res.ok)throw Error(txt||("HTTP "+res.status));
   try{return JSON.parse(txt);}catch{return txt;}
@@ -354,60 +355,59 @@ function showAuth(mode){
  $("changeBox").classList.toggle("hidden",mode!=="change");
  $("app").classList.remove("hidden");
 }
-function switchPage(id){
+function showPage(id){
  document.querySelectorAll(".page").forEach(el=>el.classList.toggle("active",el.id===id));
  document.querySelectorAll("[data-page]").forEach(el=>el.classList.toggle("active",el.dataset.page===id));
  $("pageViewport").scrollTop=0;
- if(id==="settings"){
-  // Do not silently discard an in-progress edit when navigating tabs.
-  refresh();
-}
+ if(id!=="configuration")lastSafePage=id;
+ if(id==="settings")refresh();
  if(id==="display")loadDisplay(true);
  if(id==="network")loadNetwork().catch(()=>{});
  if(id==="location")loadLocation().catch(()=>{});
- if(id==="configuration") {
+}
+async function switchPage(id){
+ if(id!=="configuration"){
+  ++authCheckSerial;showAuth("app");pendingPage="overview";
+  showPage(id);return;
+ }
+ const serial=++authCheckSerial;pendingPage="configuration";
+ // Keep the previous safe tab selected until the ESP32 verifies the session.
+ showPage(lastSafePage);
+ try{
+  const d=await request("/api/admin/status");
+  if(serial!==authCheckSerial)return;
+  adminActive=Boolean(d.authenticated&&!d.mustChange);
   syncAdminState();
-  // A stored UI flag must not bypass the ESP32's 30-minute session timeout.
-  request("/api/admin/status").then(d=>{
-    adminActive=Boolean(d.authenticated&&!d.mustChange);
-    syncAdminState();
-    if(!adminActive && $("configuration").classList.contains("active")){
-      pendingPage="configuration";
-      showAuth(d.authenticated&&d.mustChange?"change":"login");
-    }
-  }).catch(()=>{
-    adminActive=false;syncAdminState();
-    if($("configuration").classList.contains("active"))showAuth("login");
-  });
+  if(adminActive){pendingPage="overview";showAuth("app");showPage("configuration");}
+  else showAuth(d.authenticated&&d.mustChange?"change":"login");
+ }catch(err){
+  if(serial!==authCheckSerial)return;
+  adminActive=false;syncAdminState();showAuth("login");
  }
 }
 document.querySelectorAll("[data-page]").forEach(el=>el.onclick=()=>switchPage(el.dataset.page));
 $("openTankConfig").onclick=()=>switchPage("configuration");
-$("unlockAdmin").onclick=()=>{
- if(adminActive)return;
- pendingPage="configuration";showAuth("login");
-};
+$("unlockAdmin").onclick=()=>switchPage("configuration");
 $("lockAdmin").onclick=async()=>{
  await request("/api/admin/logout","POST").catch(()=>{});
- adminActive=false;syncAdminState();
+ adminActive=false;syncAdminState();switchPage(lastSafePage);
 };
 function adminRequired(){
  if(adminActive)return false;
- // Never request credentials outside the Configuration tab.
- const hint="Unlock Configuration before changing settings.";
- for(const id of ["pumpmsg","settingsmsg","displayMsg","wifiMsg","networkmsg","locationMsg","securityMsg","scanMsg"]){
-  if($(id))$(id).textContent=hint;
- }
- return true;
+ $("settingsmsg").textContent="Unlock Configuration to change tank installation.";
+ $("backupRestoreMsg").textContent="Unlock Configuration to restore a backup.";
+ switchPage("configuration");return true;
 }
-$("cancelLogin").onclick=()=>{showAuth("app");pendingPage="overview";};
+$("cancelLogin").onclick=()=>{
+ ++authCheckSerial;
+ $("loginForm").reset();$("loginMsg").textContent="";$("changeMsg").textContent="";
+ pendingPage="overview";showAuth("app");showPage(lastSafePage);
+};
 async function authStatus(){
  showAuth("app");
- try {
-  const d=await request("/api/admin/status");
-  adminActive=Boolean(d.authenticated&&!d.mustChange);
- }catch{adminActive=false;}
- syncAdminState();
+ try{const d=await request("/api/admin/status");adminActive=Boolean(d.authenticated&&!d.mustChange);}
+ catch{adminActive=false;}
+ syncAdminState();showPage("overview");
  await Promise.allSettled([loadDisplay(true),loadLocation()]);
  refresh();weather();
 }
@@ -431,8 +431,15 @@ $("changeForm").onsubmit=async e=>{
   }catch(err){$("changeMsg").textContent=err.message;}
 };
 $("securityForm").onsubmit=async e=>{
-  e.preventDefault();if(adminRequired())return;try{await changePassword($("securityOld").value,$("securityNew").value,$("securityMsg"));$("securityForm").reset();}
-  catch(err){$("securityMsg").textContent=err.message;}
+ e.preventDefault();const msg=$("securityMsg"),old=$("securityOld").value,latest=$("securityNew").value;
+ try{
+  await request("/api/admin/login","POST",{password:old});
+  await changePassword(old,latest,msg);
+  $("securityForm").reset();
+  await request("/api/admin/logout","POST").catch(()=>{});
+  adminActive=false;syncAdminState();
+  msg.textContent="Password updated. Sign in again to access Configuration.";
+ }catch(err){msg.textContent="Password change failed: "+err.message;}
 };
 $("logout").onclick=async()=>{await request("/api/admin/logout","POST").catch(()=>{});adminActive=false;displayDirty=false;showAuth("app");syncAdminState();switchPage("overview");};
 function fmt(sec){
@@ -654,10 +661,10 @@ async function loadDisplay(force=false){
   $("displaySync").textContent="Unable to sync: "+err.message;
  }finally{displayLoading=false;}
 }
-$("setDark").onclick=()=>{if(adminRequired())return;$("theme").value="0";displayDirty=true;$("displayForm").requestSubmit();};
-$("setLight").onclick=()=>{if(adminRequired())return;$("theme").value="4";displayDirty=true;$("displayForm").requestSubmit();};
+$("setDark").onclick=()=>{$("theme").value="0";displayDirty=true;$("displayForm").requestSubmit();};
+$("setLight").onclick=()=>{$("theme").value="4";displayDirty=true;$("displayForm").requestSubmit();};
 $("displayForm").onsubmit=async e=>{
- e.preventDefault();if(adminRequired())return;
+ e.preventDefault();
  const o={};
  for(const id of ["rotation","theme","timeout","dim","brightness","buzzer","sleepStart","sleepEnd"])
   o[id]=$(id).value;
@@ -677,11 +684,11 @@ async function loadNetwork(){const d=await request("/api/network-config");
  for(const id of ["ip","gateway","subnet","dns","hostname","apip","apsubnet"]){const ui={ip:"netip",gateway:"netgateway",subnet:"netsubnet",dns:"netdns",hostname:"nethost",apip:"netapip",apsubnet:"netapsubnet"};$(ui[id]).value=d[id];}
  toggleStatic();
 }
-$("networkForm").onsubmit=e=>{e.preventDefault();if(adminRequired())return;const o={dhcp:$("netdhcp").value,ip:$("netip").value,gateway:$("netgateway").value,subnet:$("netsubnet").value,dns:$("netdns").value,hostname:$("nethost").value,apip:$("netapip").value,apsubnet:$("netapsubnet").value};act("/api/network-config",o,$("networkmsg"));};
-$("wifiForm").onsubmit=e=>{e.preventDefault();if(adminRequired())return;act("/save",{ssid:$("wifiSSID").value,password:$("wifiPassword").value},$("wifiMsg"));};
+$("networkForm").onsubmit=e=>{e.preventDefault();const o={dhcp:$("netdhcp").value,ip:$("netip").value,gateway:$("netgateway").value,subnet:$("netsubnet").value,dns:$("netdns").value,hostname:$("nethost").value,apip:$("netapip").value,apsubnet:$("netapsubnet").value};act("/api/network-config",o,$("networkmsg"));};
+$("wifiForm").onsubmit=e=>{e.preventDefault();act("/save",{ssid:$("wifiSSID").value,password:$("wifiPassword").value},$("wifiMsg"));};
 function wifiLabel(rssi){return rssi>=-60?"Excellent":rssi>=-70?"Good":rssi>=-80?"Fair":"Weak";}
 $("scanBtn").onclick=async()=>{
- if(adminRequired())return;
+ 
  const btn=$("scanBtn");btn.disabled=true;$("wifiNetworks").replaceChildren();$("scanMsg").textContent="Scanning...";
  try{await request("/api/wifi/scan","POST",{});let done=false;
   for(let i=0;i<30;i++){await new Promise(resolve=>setTimeout(resolve,650));const d=await request("/api/wifi/scan");
@@ -743,7 +750,7 @@ async function weather(){
  }catch(err){weatherUpdated=Date.now();$("weatherText").textContent="Weather unavailable (internet required)";$("weatherDescription").textContent="Weather unavailable";}
 }
 $("locationForm").onsubmit=async e=>{
- e.preventDefault();if(adminRequired())return;$("locationMsg").textContent="Finding city and its time zone...";
+ e.preventDefault();$("locationMsg").textContent="Finding city and its time zone...";
  try{
  const query=$("city").value.trim()+", "+$("country").value.trim();
  const u="https://geocoding-api.open-meteo.com/v1/search?name="+encodeURIComponent($("city").value.trim())+"&count=10&language=en";

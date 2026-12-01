@@ -76,6 +76,43 @@ void drawWaterTank(int x, int y, int w, int h, const Theme& t) {
   }
   canvas.fillRoundRect(x + w / 2 - 12, bottom, 24, 5, 2, t.accent);
 }
+// Lightweight condition pictograms drawn directly on TFT; no fonts/assets.
+void drawWeatherIcon(int x,int y,int code,const Theme& t) {
+  const uint16_t sun=t.warn, cloud=t.fg, rain=t.accent;
+  const bool clear=code==0;
+  const bool partial=code==1||code==2;
+  const bool cloudy=code==3 || code==45 || code==48;
+  const bool wet=(code>=51&&code<=67)||(code>=80&&code<=82);
+  const bool snowy=(code>=71&&code<=77)||(code>=85&&code<=86);
+  const bool storm=code>=95;
+  if(clear||partial) {
+    const int sx=partial?x-5:x,sy=partial?y-4:y;
+    canvas.fillCircle(sx,sy,4,sun);
+    for(int i=0;i<8;i++){
+      const float a=i*PI/4;
+      canvas.drawLine(sx+(int)(6*cosf(a)),sy+(int)(6*sinf(a)),
+                      sx+(int)(9*cosf(a)),sy+(int)(9*sinf(a)),sun);
+    }
+  }
+  if(!clear) {
+    // Two rounded lobes and a base form a compact cloud silhouette.
+    canvas.fillCircle(x-4,y,5,cloud);
+    canvas.fillCircle(x+3,y-3,6,cloud);
+    canvas.fillRoundRect(x-9,y,21,7,3,cloud);
+  }
+  if(wet||storm){
+    for(int i=0;i<3;i++) canvas.drawLine(x-6+i*6,y+9,x-8+i*6,y+13,rain);
+  }else if(snowy){
+    for(int i=0;i<3;i++) canvas.fillCircle(x-6+i*6,y+11,1,rain);
+  }
+  if(storm){
+    canvas.drawLine(x+2,y+7,x-1,y+12,sun);
+    canvas.drawLine(x-1,y+12,x+4,y+12,sun);
+    canvas.drawLine(x+4,y+12,x,y+17,sun);
+  }
+  if(cloudy && (code==45||code==48))
+    canvas.drawFastHLine(x-8,y+11,17,t.muted);
+}
 const char* pumpLabel() {
   if (manualOverrideActive) return "MANUAL RUN";
   if (autoPumpState == AUTO_FILLING)
@@ -103,15 +140,15 @@ String retryLabel(bool compact) {
   char buf[48];
   if (pumpRetryManualTimeEnabled()) {
     if (compact)
-      snprintf(buf, sizeof(buf), "AT %02u:%02u  %02lu:%02lu",
+      snprintf(buf, sizeof(buf), "NEXT %02u:%02u %02lu:%02lu",
           pumpRetryManualHour(), pumpRetryManualMinute(),
           (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
     else
-      snprintf(buf, sizeof(buf), "SCHEDULE %02u:%02u  IN %02lu:%02lu",
+      snprintf(buf, sizeof(buf), "NEXT RETRY %02u:%02u IN %02lu:%02lu",
           pumpRetryManualHour(), pumpRetryManualMinute(),
           (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
   } else
-    snprintf(buf, sizeof(buf), compact ? "RETRY IN %02lu:%02lu" : "AUTO RETRY IN %02lu:%02lu",
+    snprintf(buf, sizeof(buf), compact ? "NEXT %02lu:%02lu" : "NEXT RETRY IN %02lu:%02lu",
         (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
   return String(buf);
 }
@@ -130,7 +167,8 @@ void drawPortrait(const Theme& t, const WeatherSnapshot& weather) {
   if (weather.valid) {
     char temp[20]; snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
     text(121, 66, temp, 2, t.fg, t.panel);
-    text(177, 76, shorten(String(weatherConditionLabel(weather.weatherCode)), 8),
+    drawWeatherIcon(215, 64, weather.weatherCode, t);
+    text(178, 82, shorten(String(weatherConditionLabel(weather.weatherCode)), 9),
         1, t.accent, t.panel);
   } else text(121, 68, "WEATHER --", 1, t.warn, t.panel);
 
@@ -157,7 +195,7 @@ void drawPortrait(const Theme& t, const WeatherSnapshot& weather) {
   canvas.fillRoundRect(8, 244, 224, 55, 9, bg);
   text(17, 250, warn ? "WATER SUPPLY ALERT" : "PUMP STATUS",
       1, warn ? TFT_WHITE : t.muted, bg);
-  text(17, 266, warn ? "NO WATER RISE" : pumpLabel(), 2,
+  text(17, 266, warn ? "NO WATER COMING" : pumpLabel(), 2,
       warn ? TFT_WHITE : pumpTint(t), bg);
   text(17, 287, warn ? shorten(retryLabel(false), 33) :
       (manualOverrideActive ? manualCountdown() :
@@ -189,7 +227,8 @@ void drawLandscape(const Theme& t, const WeatherSnapshot& weather) {
     char temperature[20];
     snprintf(temperature, sizeof(temperature), "%.0f C", weather.temperatureC);
     text(181, 139, temperature, 2, t.fg, t.panel);
-    text(181, 163, weatherConditionLabel(weather.weatherCode), 1, t.accent, t.panel);
+    drawWeatherIcon(287, 142, weather.weatherCode, t);
+    text(181, 163, shorten(String(weatherConditionLabel(weather.weatherCode)), 13), 1, t.accent, t.panel);
   } else text(181, 144, "WEATHER OFFLINE", 1, t.warn, t.panel);
 
   const bool warn = pumpRetryWarningActive();

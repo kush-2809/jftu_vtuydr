@@ -41,6 +41,7 @@ static time_t manualRetryTarget = 0;
 static time_t retryTargetEpoch = 0;
 static bool retryWarningWasActive = false;
 static unsigned long lastRetryWarningBeep = 0;
+static unsigned long resumeSensorValidSince = 0;
 
 static time_t calculateNextRetryTarget() {
   if (!timeIsValid()) return 0;
@@ -318,30 +319,54 @@ void stopAutomaticFilling(const char* reason, bool scheduleRetry) {
   }
 }
 
+// Power-loss recovery: NVS auto-pend records an interrupted automatic fill.
+// The ON threshold is only a START trigger; once filling began, the goal is
+// the OFF threshold. Never energize the SSR until fresh LoRa readings are valid.
 void processBootResume() {
   if (!bootResumePending) return;
-  // A persisted retry sequence takes precedence over generic power-loss
-  // resume. Otherwise a reset during a retry could bypass its cooldown.
+  // A stored dry-run retry always takes precedence; never skip cooldown.
   if (autoPumpState == AUTO_RETRY_WAIT) {
     bootResumePending = false;
     setAutoPendingOn(false);
+    Serial.println("Boot resume deferred to persisted dry-run retry");
     return;
   }
-  const unsigned long now = millis();
-  if (!sensorIsAvailable()) {
-    if ((long)(now - bootResumeWaitUntil) >= 0) {
-      bootResumePending = false;
-      setAutoPendingOn(false);
-      Serial.println("Boot resume aborted: no valid sensor data");
-    }
-    return;
-  }
-  bootResumePending = false;
-  if (!managementAllowsAuto() || waterLevelPercent >= pumpAutoOffLevel) {
+  // A user-disabled mode/SSR must not turn back on after power restoration.
+  if (!managementAllowsAuto() || !featureSsrEnabled()) {
+    bootResumePending = false;
     setAutoPendingOn(false);
+    Serial.println("Boot resume cancelled: auto mode or SSR disabled");
     return;
   }
-  startAutomaticFilling("power-loss resume");
+  if (!sensorIsAvailable()) {
+    resumeSensorValidSince = 0;
+    // Unlike the previous implementation, do NOT erase the NVS filling
+    // intent after 30 seconds just because the remote LoRa node is slower to
+    // reconnect. Pump stays OFF until valid sensor telemetry arrives.
+    return;
+  }
+  // The tank may have filled by another source while power was off.
+  // Never restart if the target OFF level is already satisfied.
+  if (waterLevelPercent >= pumpAutoOffLevel) {
+    bootResumePending = false;
+    setAutoPendingOn(false);
+    Serial.println("Boot resume complete: already at OFF threshold");
+    return;
+  }
+  // Additional guard: allow sensor values a short period to settle after
+  // reconnection. Reset this timer whenever telemetry becomes unavailable.
+  if (!resumeSensorValidSince) resumeSensorValidSince = millis() ? millis() : 1;
+  if (millis() - resumeSensorValidSince < 2000UL) return;
+
+  // Current level may be above ON level (e.g. 35% vs 33%). This is an
+  // interrupted fill session, NOT a new low-level trigger.
+  bootResumePending = false;
+  Serial.printf("Resuming interrupted auto fill: %.1f%% to OFF %.1f%%\n",
+      waterLevelPercent, pumpAutoOffLevel);
+  startAutomaticFilling("power-loss resume toward OFF threshold");
+  // If a last-second interlock rejects start, drop stale resume intent.
+  if (autoPumpState != AUTO_FILLING || !manualPumpState)
+    setAutoPendingOn(false);
 }
 
 void updateAutomaticPumpController() {

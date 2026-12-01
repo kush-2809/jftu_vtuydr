@@ -22,6 +22,7 @@
 #include "TimeService.h"
 #include "WeatherService.h"
 #include "Telemetry.h"
+#include "AcMonitor.h"
 #include <esp_system.h>
 #include <Preferences.h>
 #include <LittleFS.h>
@@ -238,6 +239,17 @@ void handleSystemInfo() {
   json += ",\"loraSNR\":"+String(lastSNR,1);
   json += ",\"retryFailures\":"+String(pumpFailedAttemptCount());
   json += ",\"managementModeId\":"+String((int)managementMode());
+  // No numeric values are exposed until independently calibrated and valid.
+  json += ",\"acVoltageModel\":\"ZMPT101B\"";
+  json += ",\"acCurrentModel\":\"ACS712-compatible\"";
+  json += ",\"acVoltageStatus\":\"" + String(acMonitorStatusText(acMonitorVoltageStatus())) + "\"";
+  json += ",\"acCurrentStatus\":\"" + String(acMonitorStatusText(acMonitorCurrentStatus())) + "\"";
+  if (isfinite(telemetryAcVoltage()) && acMonitorVoltageStatus()==AcMonitorStatus::Ready)
+    json += ",\"acVoltageV\":" + String(telemetryAcVoltage(), 2);
+  else json += ",\"acVoltageV\":null";
+  if (isfinite(telemetryAcCurrent()) && acMonitorCurrentStatus()==AcMonitorStatus::Ready)
+    json += ",\"acCurrentA\":" + String(telemetryAcCurrent(), 4);
+  else json += ",\"acCurrentA\":null";
   json += ",\"retryEnabled\":"+String(pumpRetryManualTimeEnabled()?"true":"false");
   json += ",\"retryHour\":"+String(pumpRetryManualHour());
   json += ",\"retryMinute\":"+String(pumpRetryManualMinute());

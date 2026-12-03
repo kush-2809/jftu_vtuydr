@@ -89,6 +89,15 @@ function App(){
       if(error)throw error;setPassword('')}
   catch(e){setMessage(e.message)}finally{setBusy(false)}
  }
+ async function signup(){
+  if(!email||password.length<10){setMessage('Enter an email and a password of at least 10 characters.');return}
+  setBusy(true);
+  try{
+   const {error}=await supabase.auth.signUp({email,password});
+   if(error)throw error;
+   setMessage('Signup submitted. Check your email for confirmation if required, then sign in.');
+  }catch(e){setMessage(e.message)}finally{setBusy(false)}
+ }
  async function register(e){
   e.preventDefault();setBusy(true);setMessage('');
   try{
@@ -120,7 +129,7 @@ function App(){
   <p>Sign in using your Supabase Auth account to monitor and request timed manual pump control.</p>
   <form onSubmit={auth}><label>Email<input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/></label>
   <label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>
-  <button disabled={busy}>Sign in</button></form>
+  <button disabled={busy}>Sign in</button><button className="secondary" type="button" disabled={busy} onClick={signup}>Create project user</button></form>
   {message&&<p className="notice">{message}</p>}<small>Account signup and password recovery are managed in Supabase Auth. Never enter the ESP32 device token here.</small></div>
  </main>;
  return <main className="shell">

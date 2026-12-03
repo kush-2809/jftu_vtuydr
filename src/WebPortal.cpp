@@ -431,7 +431,7 @@ void handleFactoryReset() {
   const char* namespaces[] = {
     "tank-config","tank-brand","alarm-config","ui","display-config",
     "wifi-config","control-config","feature-config","retry-config",
-    "portal-auth","weather-loc"
+    "portal-auth","weather-loc","iot-cloud"
   };
   for (const char* ns : namespaces) {
     Preferences p;

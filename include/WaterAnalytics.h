@@ -14,4 +14,5 @@ struct WaterEstimate {
 void waterAnalyticsInit();
 void waterAnalyticsTick();
 WaterEstimate waterFillingEstimate();
-WaterEstimate waterDischargeEstimate();
+WaterEstimate waterDischargeEstimate(); // time until automatic ON threshold
+WaterEstimate waterEmptyEstimate(); // time until approximately empty

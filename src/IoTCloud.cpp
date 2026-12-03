@@ -78,10 +78,17 @@ time_t parseExpiry(const char* iso){
   int y=0,mo=0,d=0,h=0,m=0,s=0;
   if(sscanf(iso,"%d-%d-%dT%d:%d:%d",&y,&mo,&d,&h,&m,&s)!=6)return 0;
   if(y<2026||mo<1||mo>12||d<1||d>31||h<0||h>23||m<0||m>59||s<0||s>60)return 0;
-  struct tm utc={};
-  utc.tm_year=y-1900;utc.tm_mon=mo-1;utc.tm_mday=d;
-  utc.tm_hour=h;utc.tm_min=m;utc.tm_sec=s;utc.tm_isdst=0;
-  return timegm(&utc);
+  // Convert UTC ISO8601 date without timegm() (missing in some ESP32
+  // PlatformIO toolchains). Howard Hinnant's civil calendar algorithm.
+  int year=y-(mo<=2);
+  const int era=(year>=0?year:year-399)/400;
+  const unsigned yoe=(unsigned)(year-era*400);
+  const unsigned monthAdjusted=(unsigned)(mo+(mo>2?-3:9));
+  const unsigned doy=(153*monthAdjusted+2)/5+(unsigned)d-1;
+  const unsigned doe=yoe*365+yoe/4-yoe/100+doy;
+  const int64_t days=(int64_t)era*146097+(int64_t)doe-719468;
+  const int64_t seconds=days*86400LL+h*3600LL+m*60LL+s;
+  return seconds>0 ? (time_t)seconds : 0;
 }
 void queueAck(const char* id,bool accepted,const char* reason){
   if(!ackQueue)return;

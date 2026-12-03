@@ -6,6 +6,11 @@ import './style.css';
 const url=import.meta.env.VITE_SUPABASE_URL||'';
 const key=import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY||'';
 const supabase=url&&key?createClient(url,key):null;
+const shortClock=seconds=>{
+ if(!Number.isFinite(seconds))return '—';
+ return String(Math.floor(seconds/60)).padStart(2,'0')+':'+
+        String(Math.floor(seconds%60)).padStart(2,'0');
+};
 const formatTime=seconds=>{
  if(!Number.isFinite(seconds))return '—';
  const h=Math.floor(seconds/3600),m=Math.floor((seconds%3600)/60);
@@ -77,7 +82,8 @@ function App(){
     if(['applied','rejected','expired'].includes(st)){
       clearInterval(timer);
       setMessage(st==='applied'?'ESP32 confirmed: '+(r.command.response||'Command applied'):
-        'ESP32 did not execute command: '+(r.command.response||st));
+        st==='rejected'?'ESP32 rejected the command: '+(r.command.response||st):
+        'Command expired WITHOUT confirmation. It may still have executed; check the reported pump state.');
     }
    }catch(e){if(!stopped)setMessage(e.message)}
   },3000);
@@ -151,7 +157,12 @@ function App(){
      <button className="secondary" onClick={()=>setProvision(null)}>I saved these credentials</button></div>}
    </article>
    {device&&<><article className="panel span2"><div className="inline"><div><span className="eyebrow">DEVICE STATUS</span><h2>{device.display_name}</h2></div><span className={'pill '+(online?'on':'off')}>{online?'Connected':'Offline'}</span></div>
-    <div className="metrics"><div><small>Water level</small><h3>{fresh&&latest.sensor_valid?latest.level_percent+'%':'Unavailable'}</h3></div><div><small>Pump (last reported)</small><h3>{fresh?latest.pump_on?'ON':'OFF':'Unknown'}</h3></div><div><small>Volume</small><h3>{fresh&&latest.sensor_valid?latest.volume_litres+' L':'—'}</h3></div></div>
+    <div className="metrics">
+     <div><small>Water level (heartbeat)</small><h3>{online&&device.current_level_percent!==null?device.current_level_percent+'%':'Unavailable'}</h3></div>
+     <div><small>Pump (heartbeat)</small><h3>{online?device.pump_on?'ON':'OFF':'Unknown'}</h3></div>
+     <div><small>Manual remaining</small><h3>{online&&device.manual_running?shortClock(device.manual_remaining_seconds):'—'}</h3></div>
+     <div><small>Volume (last sample)</small><h3>{fresh&&latest.sensor_valid?latest.volume_litres+' L':'—'}</h3></div>
+    </div>
     <small>Heartbeat: {device.last_seen_at?new Date(device.last_seen_at).toLocaleString():'Never connected'} · State is not a real-time safety signal.</small>
     </article>
     <article className="panel span2"><div className="inline"><div><span className="eyebrow">REMOTE CONTROL</span><h2>Timed manual pump</h2></div><span className={'pill '+(device.remoteEnabled?'on':'off')}>{device.remoteEnabled?'Cloud enabled':'Cloud disabled'}</span></div>

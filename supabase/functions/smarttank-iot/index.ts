@@ -44,7 +44,7 @@ async function ownerId(req:Request):Promise<string|null> {
 }
 async function ownerDevice(owner:string,id:string) {
   const {data}=await admin.from("smarttank_devices")
-    .select("id,display_name,last_seen_at")
+    .select("id,display_name,last_seen_at,remote_armed")
     .eq("id",id).eq("owner_id",owner).maybeSingle();
   return data;
 }
@@ -96,7 +96,7 @@ Deno.serve(async req=>{
         return response({error:"Invalid level data"},400,origin);
       if(body.pumpOn!==true&&body.pumpOn!==false)
         return response({error:"Invalid pump state"},400,origin);
-      await admin.from("smarttank_devices").update({last_seen_at:new Date().toISOString()}).eq("id",id);
+      await admin.from("smarttank_devices").update({last_seen_at:new Date().toISOString(),remote_armed:body.remoteArmed===true}).eq("id",id);
       // Best-effort ingestion every >=60s; preserve local operation on error.
       if(body.sendTelemetry===true){
         const {error:ingestError}=await admin.from("smarttank_telemetry").insert({
@@ -146,7 +146,7 @@ Deno.serve(async req=>{
     }
     if(action==="list"){
       const {data,error}=await admin.from("smarttank_devices")
-        .select("id,display_name,last_seen_at").eq("owner_id",owner)
+        .select("id,display_name,last_seen_at,remote_armed").eq("owner_id",owner)
         .order("created_at",{ascending:true});
       if(error)return response({error:"Cannot list devices"},500,origin);
       const ids=(data||[]).map(d=>d.id);
@@ -181,6 +181,8 @@ Deno.serve(async req=>{
         .select("remote_requested_enabled").eq("device_id",device.id).single();
       if(!gate?.remote_requested_enabled)
         return response({error:"Enable remote control explicitly first"},409,origin);
+      if(!device.remote_armed)
+        return response({error:"ESP32 remote control is disarmed; unlock local Configuration to arm it"},409,origin);
       const seen=Date.parse(device.last_seen_at||"");
       if(!Number.isFinite(seen)||Date.now()-seen>30000)
         return response({error:"Device offline or telemetry stale"},409,origin);

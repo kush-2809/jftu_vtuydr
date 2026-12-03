@@ -22,6 +22,7 @@
 #include "TimeService.h"
 #include "WeatherService.h"
 #include "Telemetry.h"
+#include "WaterAnalytics.h"
 #include <esp_system.h>
 #include <Preferences.h>
 #include <LittleFS.h>
@@ -70,6 +71,17 @@ void handleStatus() {
   json += ",\"volume\":" + String(waterVolumeLitres, 1);
   json += ",\"capacity\":" + String(tankCapacityLitres, 1);
   json += ",\"tankCount\":" + String(tankConfiguredCount());
+  const WaterEstimate fill=waterFillingEstimate();
+  const WaterEstimate drain=waterDischargeEstimate();
+  const WaterEstimate empty=waterEmptyEstimate();
+  json += ",\"analyticsSource\":\"local-short-term\"";
+  json += ",\"fillEtaSeconds\":" + String(fill.valid ? String(fill.secondsRemaining) : "null");
+  json += ",\"fillLitresPerHour\":" + String(fill.valid ? String(fill.litresPerHour, 2) : "null");
+  json += ",\"drainToOnEtaSeconds\":" + String(drain.valid ? String(drain.secondsRemaining) : "null");
+  json += ",\"emptyEtaSeconds\":" + String(empty.valid ? String(empty.secondsRemaining) : "null");
+  json += ",\"drainLitresPerHour\":" + String(drain.valid ? String(drain.litresPerHour, 2) : "null");
+  json += ",\"analyticsObservationSeconds\":" + String(fill.valid ? fill.observationSeconds : drain.valid ? drain.observationSeconds : 0);
+
   json += ",\"brandName\":\"" + escapeJson(tankDisplayName()) + "\"";
   json += ",\"brandTagline\":\"" + escapeJson(tankDisplayTagline()) + "\"";
   json += ",\"brandSubtitle\":\"" + escapeJson(tankDisplaySubtitle()) + "\"";

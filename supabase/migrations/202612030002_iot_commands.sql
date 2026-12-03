@@ -5,6 +5,11 @@ alter table public.smarttank_devices
   add column if not exists last_seen_at timestamptz;
 alter table public.smarttank_devices
   add column if not exists remote_armed boolean not null default false;
+alter table public.smarttank_devices
+  add column if not exists pump_on boolean not null default false,
+  add column if not exists manual_running boolean not null default false,
+  add column if not exists manual_remaining_seconds integer not null default 0,
+  add column if not exists current_level_percent numeric(5,2);
 
 create table if not exists public.smarttank_device_secrets (
   device_id uuid primary key references public.smarttank_devices(id) on delete cascade,

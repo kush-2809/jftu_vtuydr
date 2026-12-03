@@ -140,8 +140,16 @@ Deno.serve(async req=>{
       const {data,error}=await admin.from("smarttank_devices")
         .select("id,display_name,last_seen_at").eq("owner_id",owner)
         .order("created_at",{ascending:true});
-      return error?response({error:"Cannot list devices"},500,origin)
-                  :response({devices:data||[]},200,origin);
+      if(error)return response({error:"Cannot list devices"},500,origin);
+      const ids=(data||[]).map(d=>d.id);
+      const {data:gates}=ids.length?
+        await admin.from("smarttank_device_secrets")
+          .select("device_id,remote_requested_enabled").in("device_id",ids):
+        {data:[]};
+      const gateMap=new Map((gates||[]).map(g=>[g.device_id,g.remote_requested_enabled]));
+      return response({devices:(data||[]).map(d=>({
+        ...d,remoteEnabled:gateMap.get(d.id)===true
+      }))},200,origin);
     }
     if(!uuid(body.deviceId))return response({error:"Invalid device ID"},400,origin);
     const device=await ownerDevice(owner,body.deviceId);

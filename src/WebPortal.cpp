@@ -23,6 +23,7 @@
 #include "WeatherService.h"
 #include "Telemetry.h"
 #include "WaterAnalytics.h"
+#include "IoTCloud.h"
 #include <esp_system.h>
 #include <Preferences.h>
 #include <LittleFS.h>
@@ -202,6 +203,44 @@ bool localPortalActionAllowed() {
     return false;
   }
   return true;
+}
+
+// IoT device credentials are private Configuration data. The raw token is
+// never returned by any API, and cloud/remote controls default to disabled.
+void handleIoTConfigGet() {
+  if (!portalAuthCheck(server)) return;
+  String json="{";
+  json += "\"configured\":" + String(iotCloudConfigured()?"true":"false");
+  json += ",\"enabled\":" + String(iotCloudEnabled()?"true":"false");
+  json += ",\"remoteArmed\":" + String(iotCloudRemoteArmed()?"true":"false");
+  json += ",\"certReady\":" + String(iotCloudCertificateReady()?"true":"false");
+  json += ",\"deviceId\":\"" + escapeJson(iotCloudDeviceId()) + "\"";
+  json += ",\"projectUrl\":\"" + escapeJson(iotCloudEndpoint()) + "\"";
+  json += "}";
+  server.send(200,"application/json",json);
+}
+void handleIoTConfigSave() {
+  if (!portalAuthCheck(server)) return;
+  if (!server.hasArg("url") || !server.hasArg("deviceId") ||
+      !server.hasArg("enabled") || !server.hasArg("remoteArmed")) {
+    sendMessage(400,"IoT configuration fields missing.");return;
+  }
+  const bool enabled=server.arg("enabled")=="1";
+  const bool arm=server.arg("remoteArmed")=="1";
+  if((arm && !enabled) || (server.arg("enabled")!="0" && server.arg("enabled")!="1") ||
+       (server.arg("remoteArmed")!="0" && server.arg("remoteArmed")!="1")) {
+    sendMessage(400,"Invalid IoT enable/arm options.");return;
+  }
+  if((enabled||arm) && !iotCloudCertificateReady()) {
+    sendMessage(409,"Install a trusted Supabase HTTPS CA certificate in LittleFS first.");return;
+  }
+  const String token=server.hasArg("token")?server.arg("token"):String();
+  if(!iotCloudConfigure(server.arg("url"),server.arg("deviceId"),token,enabled,arm)) {
+    sendMessage(400,"IoT setup failed; check project URL, device ID and 64-hex-character token.");return;
+  }
+  sendMessage(200,arm?"IoT enabled and local remote control armed until reboot.":
+                   enabled?"IoT telemetry enabled; remote pump control remains disarmed.":
+                           "IoT cloud connection disabled.");
 }
 
 // Branding is sensitive Configuration data and requires ESP32 admin session.
@@ -831,6 +870,8 @@ void webPortalConfigure() {
   server.on("/api/auto", HTTP_POST, handleAutoMode);
   server.on("/api/settings", HTTP_POST, handleSettings);
   server.on("/api/branding", HTTP_POST, handleBrandingSave);
+  server.on("/api/iot/config", HTTP_GET, handleIoTConfigGet);
+  server.on("/api/iot/config", HTTP_POST, handleIoTConfigSave);
   server.on("/api/operating-settings", HTTP_POST, handleOperatingSettings);
   server.on(
     "/api/network-config",

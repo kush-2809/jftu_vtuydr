@@ -137,6 +137,7 @@ void pollCloud(void*) {
         request["levelPercent"]=current.sensorValid?current.level:0;
         request["volumeLitres"]=current.sensorValid?current.volume:0;
         request["pumpOn"]=current.pumpOn;
+        request["remoteArmed"]=armed;
         request["sendTelemetry"]=sendTelemetry;
         if(sendCloud(base,id,token,cert,request,response)){
           if(sendTelemetry && response["telemetryStored"].as<bool>())lastTelemetry=millis();

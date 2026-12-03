@@ -139,7 +139,7 @@ void pollCloud(void*) {
         request["pumpOn"]=current.pumpOn;
         request["sendTelemetry"]=sendTelemetry;
         if(sendCloud(base,id,token,cert,request,response)){
-          if(sendTelemetry)lastTelemetry=millis();
+          if(sendTelemetry && response["telemetryStored"].as<bool>())lastTelemetry=millis();
           JsonVariant cmd=response["command"];
           // No remote command is queued unless both local and cloud gates
           // are enabled AND the certificate-authenticated response is fresh.

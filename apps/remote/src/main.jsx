@@ -48,6 +48,11 @@ function App(){
  }
  useEffect(()=>{if(session)reload();else {setDevices([]);setRows([])}},[session]);
  useEffect(()=>{
+  if(!session)return;
+  const timer=setInterval(()=>reload(),15000);
+  return ()=>clearInterval(timer);
+ },[session,selected]);
+ useEffect(()=>{
   if(!selected||!session)return;
   let cancelled=false;
   async function telemetry(){
@@ -80,7 +85,7 @@ function App(){
  },[command?.id,session]);
  const device=devices.find(d=>d.id===selected);
  const latest=rows[0];
- const online=device?.last_seen_at&&Date.now()-Date.parse(device.last_seen_at)<30000;
+ const online=Boolean(device?.last_seen_at&&Date.now()-Date.parse(device.last_seen_at)<30000);
  const fresh=latest?.sampled_at&&Date.now()-Date.parse(latest.sampled_at)<120000;
  const chart=rows.slice(0,42).reverse();
  async function auth(e){
@@ -151,9 +156,10 @@ function App(){
     </article>
     <article className="panel span2"><div className="inline"><div><span className="eyebrow">REMOTE CONTROL</span><h2>Timed manual pump</h2></div><span className={'pill '+(device.remoteEnabled?'on':'off')}>{device.remoteEnabled?'Cloud enabled':'Cloud disabled'}</span></div>
      <p>The ESP32 must also be locally armed after every reboot. Every start request is checked against water level, LoRa sensor, dry-run retry and pump operating mode.</p>
+     <p className="fine">ESP32 local safety switch: <strong>{device.remote_armed?'Armed':'Disarmed'}</strong>. Local arm requires the device administrator password and resets on reboot.</p>
      <div className="buttons"><button className="secondary" disabled={busy} onClick={()=>changeCloudGate(!device.remoteEnabled)}>{device.remoteEnabled?'Disable remote access':'Enable remote access'}</button>
-      <button disabled={!online||!device.remoteEnabled||busy} onClick={()=>submitCommand('manual_start')}>Request manual start</button>
-      <button className="danger" disabled={!online||!device.remoteEnabled||busy} onClick={()=>submitCommand('manual_stop')}>Request manual stop</button></div>
+      <button disabled={!online||!device.remoteEnabled||!device.remote_armed||busy} onClick={()=>submitCommand('manual_start')}>Request manual start</button>
+      <button className="danger" disabled={!online||!device.remoteEnabled||!device.remote_armed||busy} onClick={()=>submitCommand('manual_stop')}>Request manual stop</button></div>
      {command&&<p className="notice">Command: <strong>{command.status}</strong>{command.reason?' · '+command.reason:''}</p>}
      <p className="fine">Commands expire after 20 seconds. Start is limited to 10 minutes or the configured shorter override limit. A queued request does not mean the SSR switched.</p>
     </article>

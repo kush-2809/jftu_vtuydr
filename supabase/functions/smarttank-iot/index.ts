@@ -44,7 +44,7 @@ async function ownerId(req:Request):Promise<string|null> {
 }
 async function ownerDevice(owner:string,id:string) {
   const {data}=await admin.from("smarttank_devices")
-    .select("id,display_name,last_seen_at,remote_armed")
+    .select("id,display_name,last_seen_at,remote_armed,pump_on,manual_running,manual_remaining_seconds,current_level_percent")
     .eq("id",id).eq("owner_id",owner).maybeSingle();
   return data;
 }
@@ -96,7 +96,16 @@ Deno.serve(async req=>{
         return response({error:"Invalid level data"},400,origin);
       if(body.pumpOn!==true&&body.pumpOn!==false)
         return response({error:"Invalid pump state"},400,origin);
-      await admin.from("smarttank_devices").update({last_seen_at:new Date().toISOString(),remote_armed:body.remoteArmed===true}).eq("id",id);
+      const running=body.manualOn===true;
+      const remaining=Number(body.manualRemainingSeconds);
+      if(!Number.isInteger(remaining)||remaining<0||remaining>7200)
+        return response({error:"Invalid manual countdown"},400,origin);
+      await admin.from("smarttank_devices").update({
+        last_seen_at:new Date().toISOString(),remote_armed:body.remoteArmed===true,
+        pump_on:body.pumpOn,manual_running:running,
+        manual_remaining_seconds:running?remaining:0,
+        current_level_percent:valid?lvl:null
+      }).eq("id",id);
       // Best-effort ingestion every >=60s; preserve local operation on error.
       if(body.sendTelemetry===true){
         const {error:ingestError}=await admin.from("smarttank_telemetry").insert({
@@ -146,7 +155,7 @@ Deno.serve(async req=>{
     }
     if(action==="list"){
       const {data,error}=await admin.from("smarttank_devices")
-        .select("id,display_name,last_seen_at,remote_armed").eq("owner_id",owner)
+        .select("id,display_name,last_seen_at,remote_armed,pump_on,manual_running,manual_remaining_seconds,current_level_percent").eq("owner_id",owner)
         .order("created_at",{ascending:true});
       if(error)return response({error:"Cannot list devices"},500,origin);
       const ids=(data||[]).map(d=>d.id);

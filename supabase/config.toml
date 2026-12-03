@@ -1,0 +1,4 @@
+project_id = "smarttank-iot"
+
+[functions.smarttank-iot]
+verify_jwt = false

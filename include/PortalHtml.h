@@ -150,6 +150,16 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <div class="panel"><small>PUMP OUTPUT</small><div class="value" id="pump">--</div><small id="pumpmode">--</small></div>
 <div class="panel"><small>LoRa SENSOR</small><div class="value" id="link">--</div><small id="distance">--</small></div>
 <div class="panel"><small>AUTOMATIC MODE</small><div class="value" id="auto">--</div><small id="thresholds">--</small></div>
+<div class="panel span2">
+<div class="eyebrow">WATER ANALYTICS · LIVE OBSERVATIONS</div>
+<h2>Expected filling & consumption time</h2>
+<p class="muted">Estimates appear only after at least five minutes of consistent valid measurements. The ESP32 works without internet; 10-day historical forecasting will be added when cloud history is connected.</p>
+<div class="row">
+<div class="help"><small>FILL TO AUTO OFF LEVEL</small><div class="value" id="forecastFill">Learning…</div><small id="forecastFillRate">Waiting for a stable filling trend</small></div>
+<div class="help"><small>DRAIN TO AUTO ON LEVEL</small><div class="value" id="forecastDrain">Learning…</div><small id="forecastDrainRate">Waiting for a stable consumption trend</small></div>
+<div class="help"><small>APPROXIMATE TIME TO EMPTY</small><div class="value" id="forecastEmpty">Learning…</div><small>For information only; does not control the pump</small></div>
+</div><div class="message" id="forecastHelp">No estimate until enough valid level movement is observed.</div>
+</div>
 <div class="panel span2"><h2>Manual pump control</h2>
 <p class="muted">Start a timed manual fill. The remaining time comes from the ESP32, and automatic safety stops still apply.</p>
 <div id="manualTimerPanel" class="help" role="status" aria-live="off">
@@ -273,18 +283,6 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <div><small>Invalid packets</small><div id="systemInvalid">--</div></div>
 <div><small>LoRa signal RSSI / SNR</small><div id="systemSignal">--</div></div>
 </div>
-<div class="divider"></div>
-<h2>AC electrical monitoring</h2>
-<p class="muted">Hardware recognized: ZMPT101B voltage module and ACS712-30A current module. Readings remain disabled until a safe ADC interface, wiring and calibration are confirmed.</p>
-<div class="row">
-<div class="help"><small>AC VOLTAGE · ZMPT101B</small>
-<div class="value" id="systemAcVoltage">Not connected</div>
-<small id="systemAcVoltageState">No calibrated measurement</small></div>
-<div class="help"><small>AC CURRENT · ACS712</small>
-<div class="value" id="systemAcCurrent">Not connected</div>
-<small id="systemAcCurrentState">No calibrated measurement</small></div>
-</div>
-<p class="muted">No AC source or sensor wiring is needed for this stage. Measurements do not affect pump automation or safety interlocks.</p>
 <div class="message" id="systemInfoMessage" role="status"></div>
 <button type="button" class="alt" id="systemRefresh">Refresh system information</button>
 </div>
@@ -308,6 +306,26 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 </div>
 </section>
 <section id="configuration" class="page">
+<div class="panel" style="margin-bottom:14px">
+<div class="eyebrow">SECURE INTERNET OF THINGS</div>
+<h2>Supabase cloud connection</h2>
+<p class="muted">Cloud data and remote controls are optional. This page is administrator-only. The ESP32 calls Supabase through HTTPS; it does not open any incoming internet ports.</p>
+<form id="iotConfigForm">
+<label for="iotUrl">Supabase Project URL (https://PROJECT.supabase.co)</label>
+<input id="iotUrl" type="url" required placeholder="https://your-project.supabase.co" autocomplete="off">
+<label for="iotDeviceId">Registered Device ID (UUID)</label>
+<input id="iotDeviceId" required maxlength="36" autocomplete="off">
+<label for="iotDeviceToken">Device token (64 hex characters, leave blank to retain saved token)</label>
+<input id="iotDeviceToken" type="password" maxlength="64" autocomplete="new-password" placeholder="Enter one-time provisioning token">
+<div class="help" id="iotCertStatus">Checking certificate…</div>
+<label class="schedule-toggle"><input type="checkbox" id="iotEnabled"><span>Enable outbound cloud telemetry</span></label>
+<label class="schedule-toggle"><input type="checkbox" id="iotRemoteArm"><span>Arm timed remote manual start/stop until next reboot</span></label>
+<p class="muted">Remote starts have a 10-minute maximum and all existing sensor, level, mode and dry-run checks. Remote arming is OFF after every reboot. Only enable it when hardware testing is complete.</p>
+<div class="actions"><button type="submit">Save IoT setup</button><button type="button" class="alt" id="iotRefresh">Reload saved state</button></div>
+<div class="message" id="iotConfigMessage" role="status"></div>
+</form>
+</div>
+
 <div class="panel" style="margin-bottom:14px">
 <div class="eyebrow">SMARTTANK · ADMINISTRATION</div><h2>Tank configuration</h2>
 <p class="muted">Set installed tank count, total storage and sensor calibration. For pump thresholds and manual override, use the Settings tab.</p>
@@ -486,6 +504,7 @@ function showPage(id){
  if(id==="network")loadNetwork().catch(()=>{});
  if(id==="location")loadLocation().catch(()=>{});
  if(id==="system")loadSystemInfo();
+ if(id==="configuration")loadIoTConfig();
 }
 async function switchPage(id){
  if(id!=="configuration"){
@@ -591,6 +610,19 @@ async function refresh(){
     $("auto").textContent=d.autoEnabled?"ENABLED":"DISABLED";
     $("thresholds").textContent="ON "+d.autoOn+"% · OFF "+d.autoOff+"%";
     updateLiveTank(d);
+    const etaText=secs=>Number.isFinite(secs)?fmt(secs):"Learning…";
+    $("forecastFill").textContent=etaText(d.fillEtaSeconds);
+    $("forecastDrain").textContent=etaText(d.drainToOnEtaSeconds);
+    $("forecastEmpty").textContent=etaText(d.emptyEtaSeconds);
+    $("forecastFillRate").textContent=Number.isFinite(d.fillLitresPerHour)
+      ?d.fillLitresPerHour.toFixed(1)+" L/hour (observed)":"No reliable filling rate yet";
+    $("forecastDrainRate").textContent=Number.isFinite(d.drainLitresPerHour)
+      ?d.drainLitresPerHour.toFixed(1)+" L/hour (observed)":"No reliable discharge rate yet";
+    $("forecastHelp").textContent="Local rolling trend · "+
+      (d.analyticsObservationSeconds>=300?Math.round(d.analyticsObservationSeconds/60)+" min observed":
+      "at least 5 min of stable readings required")+
+      " · predictions unavailable after sensor loss or restart until relearned.";
+
     $("net").textContent=d.wifiConnected?"Home Wi-Fi connected":d.apActive?"Setup hotspot active":"Wi-Fi offline";
     $("wifiinfo").textContent="IP: "+d.ip+"  ·  Host: "+d.hostname;
     $("clock").textContent=d.clock;
@@ -715,10 +747,6 @@ async function loadSystemInfo(){
     systemSignal:d.loraRSSI+" dBm / "+d.loraSNR+" dB"
   };
   for(const [id,value] of Object.entries(fields))$(id).textContent=value??"--";
-  $("systemAcVoltage").textContent=Number.isFinite(d.acVoltageV)?d.acVoltageV.toFixed(1)+" V":"Not connected";
-  $("systemAcCurrent").textContent=Number.isFinite(d.acCurrentA)?d.acCurrentA.toFixed(3)+" A":"Not connected";
-  $("systemAcVoltageState").textContent=d.acVoltageStatus||"Unavailable";
-  $("systemAcCurrentState").textContent=d.acCurrentStatus||"Unavailable";
   $("retrySystemState").textContent=d.retryFailures>0?"Water rise not detected · retry pending":"No water-supply alert";
   $("retrySystemTime").textContent=d.retryFailures>0?durationClock(d.retrySeconds):"--:--:--";
   $("retrySystemFailures").textContent=d.retryFailures+" failed attempts · "+
@@ -822,6 +850,50 @@ $("pumpStart").onclick=()=>controllerAction("/api/pump/start",{});
 $("pumpStop").onclick=()=>controllerAction("/api/pump/stop",{});
 $("autoOn").onclick=()=>controllerAction("/api/auto",{enabled:"1"});
 $("autoOff").onclick=()=>controllerAction("/api/auto",{enabled:"0"});
+
+let iotDirty=false;
+async function loadIoTConfig(){
+ try{
+  const d=await request("/api/iot/config");
+  if(!iotDirty){
+   $("iotUrl").value=d.projectUrl||"";
+   $("iotDeviceId").value=d.deviceId||"";
+   $("iotEnabled").checked=Boolean(d.enabled);
+   $("iotRemoteArm").checked=Boolean(d.remoteArmed);
+  }
+  $("iotCertStatus").textContent=d.certReady
+   ?"Trusted HTTPS CA file detected"
+   :"Trusted HTTPS CA missing. Upload /cloud_root_ca.pem to LittleFS before enabling IoT.";
+  $("iotConfigMessage").textContent=d.configured?"Credentials stored (token hidden).":"Device not provisioned.";
+ }catch(err){$("iotConfigMessage").textContent="Cannot read IoT configuration: "+err.message;}
+}
+$("iotConfigForm").addEventListener("input",()=>iotDirty=true);
+$("iotConfigForm").addEventListener("change",()=>iotDirty=true);
+$("iotRefresh").onclick=async()=>{
+ if(iotDirty&&!confirm("Discard unsaved IoT changes?"))return;
+ iotDirty=false;await loadIoTConfig();
+};
+$("iotConfigForm").onsubmit=async e=>{
+ e.preventDefault();
+ if($("iotRemoteArm").checked&&!$("iotEnabled").checked){
+  $("iotConfigMessage").textContent="Enable telemetry before arming remote control.";return;
+ }
+ if($("iotRemoteArm").checked&&!confirm(
+  "Remote commands can energize the pump when local safety rules allow it. Have you disconnected mains and verified your setup?"))return;
+ try{
+  $("iotConfigMessage").textContent=await request("/api/iot/config","POST",{
+   url:$("iotUrl").value.trim(),
+   deviceId:$("iotDeviceId").value.trim(),
+   token:$("iotDeviceToken").value.trim(),
+   enabled:$("iotEnabled").checked?"1":"0",
+   remoteArmed:$("iotRemoteArm").checked?"1":"0"
+  });
+  $("iotDeviceToken").value="";
+  iotDirty=false;
+  await loadIoTConfig();
+ }catch(err){$("iotConfigMessage").textContent="IoT configuration failed: "+err.message;}
+};
+
 let brandingDirty=false;
 $("brandingForm").addEventListener("input",()=>brandingDirty=true);
 $("brandingForm").onsubmit=async e=>{

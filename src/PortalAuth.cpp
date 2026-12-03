@@ -4,7 +4,6 @@
 #include <WebServer.h>
 #include <esp_system.h>
 #include <mbedtls/md.h>
-#include <mbedtls/pkcs5.h>
 
 namespace {
 constexpr uint32_t SESSION_TTL_MS = 30UL * 60UL * 1000UL;
@@ -29,18 +28,37 @@ String hexEncode(const uint8_t* input, size_t n) {
   }
   return out;
 }
+// PBKDF2-HMAC-SHA256, 32-byte output (RFC 8018 block index 1).
+// Use mbedtls_md_hmac from md.h directly because some PlatformIO Arduino
+// toolchains do not ship mbedtls/pkcs5.h. The PBKDF2 result and stored NVS
+// password verifiers are byte-for-byte compatible with the previous library.
 bool kdf(const String& password, uint8_t out[32]) {
-  mbedtls_md_context_t ctx;
-  mbedtls_md_init(&ctx);
   const mbedtls_md_info_t* md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-  if (!md || mbedtls_md_setup(&ctx, md, 1) != 0) {
-    mbedtls_md_free(&ctx); return false;
+  if (!md) return false;
+  uint8_t input[sizeof(salt) + 4];
+  memcpy(input, salt, sizeof(salt));
+  input[sizeof(salt)] = 0;
+  input[sizeof(salt)+1] = 0;
+  input[sizeof(salt)+2] = 0;
+  input[sizeof(salt)+3] = 1;
+  uint8_t u[32] = {}, next[32] = {}, derived[32] = {};
+  const unsigned char* key = (const unsigned char*)password.c_str();
+  const size_t keyLen = password.length();
+  if (mbedtls_md_hmac(md,key,keyLen,input,sizeof(input),u)!=0) return false;
+  memcpy(derived,u,sizeof(derived));
+  for(unsigned int round=1;round<KDF_ROUNDS;round++){
+    if(mbedtls_md_hmac(md,key,keyLen,u,sizeof(u),next)!=0){
+      memset(u,0,sizeof(u));memset(next,0,sizeof(next));
+      memset(derived,0,sizeof(derived));
+      return false;
+    }
+    for(size_t i=0;i<sizeof(derived);i++)derived[i]^=next[i];
+    memcpy(u,next,sizeof(u));
   }
-  const int rc = mbedtls_pkcs5_pbkdf2_hmac(
-      &ctx, (const unsigned char*)password.c_str(), password.length(),
-      salt, sizeof(salt), KDF_ROUNDS, 32, out);
-  mbedtls_md_free(&ctx);
-  return rc == 0;
+  memcpy(out,derived,sizeof(derived));
+  memset(u,0,sizeof(u));memset(next,0,sizeof(next));
+  memset(derived,0,sizeof(derived));
+  return true;
 }
 bool matches(const String& supplied) {
   uint8_t actual[32] = {};

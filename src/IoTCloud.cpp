@@ -35,8 +35,9 @@ uint32_t remoteManualStart=0;
 portMUX_TYPE sensorMux=portMUX_INITIALIZER_UNLOCKED;
 struct Snapshot {
   float level,volume;
-  bool sensorValid,pumpOn;
-} snapshot={0,0,false,false};
+  bool sensorValid,pumpOn,manualOn;
+  uint32_t manualRemaining;
+} snapshot={0,0,false,false,false,0};
 struct Command {
   char id[40];
   bool start;
@@ -137,6 +138,8 @@ void pollCloud(void*) {
         request["levelPercent"]=current.sensorValid?current.level:0;
         request["volumeLitres"]=current.sensorValid?current.volume:0;
         request["pumpOn"]=current.pumpOn;
+        request["manualOn"]=current.manualOn;
+        request["manualRemainingSeconds"]=current.manualRemaining;
         request["remoteArmed"]=armed;
         request["sendTelemetry"]=sendTelemetry;
         if(sendCloud(base,id,token,cert,request,response)){
@@ -201,7 +204,8 @@ void iotCloudInit(){
 }
 void iotCloudTick(){
   const Snapshot s={waterLevelPercent,waterVolumeLitres,
-    remoteConnected&&sensorReadingValid&&waterLevelValid,manualPumpState};
+    remoteConnected&&sensorReadingValid&&waterLevelValid,manualPumpState,
+    manualOverrideActive,manualOverrideRemainingSeconds()};
   portENTER_CRITICAL(&sensorMux);
   snapshot=s;
   portEXIT_CRITICAL(&sensorMux);

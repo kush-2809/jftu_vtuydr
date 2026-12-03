@@ -99,19 +99,23 @@ Deno.serve(async req=>{
       await admin.from("smarttank_devices").update({last_seen_at:new Date().toISOString()}).eq("id",id);
       // Best-effort ingestion every >=60s; preserve local operation on error.
       if(body.sendTelemetry===true){
-        await admin.from("smarttank_telemetry").insert({
+        const {error:ingestError}=await admin.from("smarttank_telemetry").insert({
           device_id:id,sampled_at:new Date().toISOString(),
           level_percent:valid?lvl:null,volume_litres:valid?volume:null,
           pump_on:body.pumpOn,sensor_valid:valid,source:"esp32"
         });
+        if(ingestError){
+          console.error("Telemetry insert failed",ingestError.message);
+          return response({error:"Telemetry ingestion temporarily unavailable"},503,origin);
+        }
       }
       // Server remote enable and physical local arm are independent gates.
       if(!device.remote_requested_enabled)
-        return response({ok:true,remoteEnabled:false,command:null},200,origin);
+        return response({ok:true,remoteEnabled:false,command:null,telemetryStored:body.sendTelemetry===true},200,origin);
       const {data,error}=await admin.rpc("smarttank_claim_command",{p_device_id:id});
       if(error)return response({error:"Command retrieval failed"},503,origin);
       const item=Array.isArray(data)?data[0]:null;
-      return response({ok:true,remoteEnabled:true,
+      return response({ok:true,remoteEnabled:true,telemetryStored:body.sendTelemetry===true,
         command:item?{id:item.command_id,action:item.command_action,
                       expiresAt:item.command_expires_at}:null},200,origin);
     }

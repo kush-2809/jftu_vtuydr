@@ -11,6 +11,12 @@
 #include <LittleFS.h>
 #include <Preferences.h>
 #include <time.h>
+#include <ctype.h>
+#include <stdio.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/queue.h>
+#include <freertos/semphr.h>
 
 namespace {
 constexpr uint32_t POLL_MS=5000UL;

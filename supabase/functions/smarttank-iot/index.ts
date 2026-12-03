@@ -16,7 +16,7 @@ function response(body: unknown, code=200, origin="") {
   if (allowedOrigin && origin===allowedOrigin) {
     Object.assign(headers, {
       "Access-Control-Allow-Origin":allowedOrigin,
-      "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-device-token, x-device-id",
+      "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info, x-supabase-api-version, x-device-token, x-device-id",
       "Access-Control-Allow-Methods":"POST, OPTIONS",
       "Vary":"Origin"
     });

@@ -18,6 +18,7 @@
 #include "UiPages.h"
 #include "Telemetry.h"
 #include "WaterAnalytics.h"
+#include "IoTCloud.h"
 #include "Management.h"
 #include "FeatureControl.h"
 #include "WeatherService.h"
@@ -110,6 +111,7 @@ void setup() {
   weatherServiceBegin();
   telemetryInit();
   waterAnalyticsInit();
+  iotCloudInit();
   drawCurrentScreen();
 }
 
@@ -135,6 +137,7 @@ void loop() {
   updateConnectionStatus();
   updateAutomaticPumpController();
   waterAnalyticsTick();
+  iotCloudTick();
 
   timeServiceTick();
   schedulerTick();

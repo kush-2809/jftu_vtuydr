@@ -120,6 +120,10 @@ Deno.serve(async req=>{
     if(!owner)return response({error:"Please sign in"},401,origin);
 
     if(action==="register"){
+      const {count:alreadyOwned}=await admin.from("smarttank_devices")
+        .select("*",{count:"exact",head:true}).eq("owner_id",owner);
+      if((alreadyOwned||0)>=5)
+        return response({error:"Maximum five devices per account"},429,origin);
       const displayName=shortText(body.name,32).trim()||"SmartTank";
       const {data:created,error}=await admin.from("smarttank_devices")
         .insert({owner_id:owner,display_name:displayName})
@@ -191,6 +195,12 @@ Deno.serve(async req=>{
     }
     if(action==="command-status"){
       if(!uuid(body.commandId))return response({error:"Invalid command ID"},400,origin);
+      await admin.from("smarttank_commands")
+        .update({status:"expired",completed_at:new Date().toISOString(),
+                 response:"Command expired before controller acknowledgement"})
+        .eq("id",body.commandId).eq("device_id",device.id)
+        .in("status",["pending","delivered"])
+        .lt("expires_at",new Date().toISOString());
       const {data,error}=await admin.from("smarttank_commands")
         .select("id,action,status,response,created_at,completed_at")
         .eq("id",body.commandId).eq("device_id",device.id).maybeSingle();

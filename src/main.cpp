@@ -17,6 +17,7 @@
 #include "DisplayEngine.h"
 #include "UiPages.h"
 #include "Telemetry.h"
+#include "WaterAnalytics.h"
 #include "Management.h"
 #include "FeatureControl.h"
 #include "WeatherService.h"
@@ -108,6 +109,7 @@ void setup() {
   wifiManagerBegin();
   weatherServiceBegin();
   telemetryInit();
+  waterAnalyticsInit();
   drawCurrentScreen();
 }
 
@@ -132,6 +134,7 @@ void loop() {
   wifiManagerHandlePortal();
   updateConnectionStatus();
   updateAutomaticPumpController();
+  waterAnalyticsTick();
 
   timeServiceTick();
   schedulerTick();

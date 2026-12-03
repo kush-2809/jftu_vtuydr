@@ -150,6 +150,16 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <div class="panel"><small>PUMP OUTPUT</small><div class="value" id="pump">--</div><small id="pumpmode">--</small></div>
 <div class="panel"><small>LoRa SENSOR</small><div class="value" id="link">--</div><small id="distance">--</small></div>
 <div class="panel"><small>AUTOMATIC MODE</small><div class="value" id="auto">--</div><small id="thresholds">--</small></div>
+<div class="panel span2">
+<div class="eyebrow">WATER ANALYTICS · LIVE OBSERVATIONS</div>
+<h2>Expected filling & consumption time</h2>
+<p class="muted">Estimates appear only after at least five minutes of consistent valid measurements. The ESP32 works without internet; 10-day historical forecasting will be added when cloud history is connected.</p>
+<div class="row">
+<div class="help"><small>FILL TO AUTO OFF LEVEL</small><div class="value" id="forecastFill">Learning…</div><small id="forecastFillRate">Waiting for a stable filling trend</small></div>
+<div class="help"><small>DRAIN TO AUTO ON LEVEL</small><div class="value" id="forecastDrain">Learning…</div><small id="forecastDrainRate">Waiting for a stable consumption trend</small></div>
+<div class="help"><small>APPROXIMATE TIME TO EMPTY</small><div class="value" id="forecastEmpty">Learning…</div><small>For information only; does not control the pump</small></div>
+</div><div class="message" id="forecastHelp">No estimate until enough valid level movement is observed.</div>
+</div>
 <div class="panel span2"><h2>Manual pump control</h2>
 <p class="muted">Start a timed manual fill. The remaining time comes from the ESP32, and automatic safety stops still apply.</p>
 <div id="manualTimerPanel" class="help" role="status" aria-live="off">
@@ -579,6 +589,19 @@ async function refresh(){
     $("auto").textContent=d.autoEnabled?"ENABLED":"DISABLED";
     $("thresholds").textContent="ON "+d.autoOn+"% · OFF "+d.autoOff+"%";
     updateLiveTank(d);
+    const etaText=secs=>Number.isFinite(secs)?fmt(secs):"Learning…";
+    $("forecastFill").textContent=etaText(d.fillEtaSeconds);
+    $("forecastDrain").textContent=etaText(d.drainToOnEtaSeconds);
+    $("forecastEmpty").textContent=etaText(d.emptyEtaSeconds);
+    $("forecastFillRate").textContent=Number.isFinite(d.fillLitresPerHour)
+      ?d.fillLitresPerHour.toFixed(1)+" L/hour (observed)":"No reliable filling rate yet";
+    $("forecastDrainRate").textContent=Number.isFinite(d.drainLitresPerHour)
+      ?d.drainLitresPerHour.toFixed(1)+" L/hour (observed)":"No reliable discharge rate yet";
+    $("forecastHelp").textContent="Local rolling trend · "+
+      (d.analyticsObservationSeconds>=300?Math.round(d.analyticsObservationSeconds/60)+" min observed":
+      "at least 5 min of stable readings required")+
+      " · predictions unavailable after sensor loss or restart until relearned.";
+
     $("net").textContent=d.wifiConnected?"Home Wi-Fi connected":d.apActive?"Setup hotspot active":"Wi-Fi offline";
     $("wifiinfo").textContent="IP: "+d.ip+"  ·  Host: "+d.hostname;
     $("clock").textContent=d.clock;

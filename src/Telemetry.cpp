@@ -36,7 +36,3 @@ float telemetryChipTempC() { return temperatureRead(); }
 uint32_t telemetryUptimeSeconds() { return (millis() - s_bootMs) / 1000UL; }
 uint32_t telemetryCpuFrequencyMHz() { return ESP.getCpuFreqMHz(); }
 
-float telemetryAcVoltage() { return NAN; }
-float telemetryAcCurrent() { return NAN; }
-float telemetryEspVoltage() { return NAN; }
-float telemetryEspCurrent() { return NAN; }

@@ -3,6 +3,8 @@
 -- Apply AFTER 202612030001_smarttank_telemetry.sql.
 alter table public.smarttank_devices
   add column if not exists last_seen_at timestamptz;
+alter table public.smarttank_devices
+  add column if not exists remote_armed boolean not null default false;
 
 create table if not exists public.smarttank_device_secrets (
   device_id uuid primary key references public.smarttank_devices(id) on delete cascade,

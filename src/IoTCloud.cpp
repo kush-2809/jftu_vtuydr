@@ -32,6 +32,7 @@ bool cloudEnabled=false, localRemoteArmed=false;
 bool caAvailable=false;
 bool remoteManualActive=false;
 uint32_t remoteManualStart=0;
+bool cloudGateKnown=false, cloudRemoteAllowed=false;
 portMUX_TYPE sensorMux=portMUX_INITIALIZER_UNLOCKED;
 struct Snapshot {
   float level,volume;
@@ -150,6 +151,10 @@ void pollCloud(void*) {
         request["remoteArmed"]=armed;
         request["sendTelemetry"]=sendTelemetry;
         if(sendCloud(base,id,token,cert,request,response)){
+          portENTER_CRITICAL(&sensorMux);
+          cloudGateKnown=true;
+          cloudRemoteAllowed=response["remoteEnabled"].as<bool>();
+          portEXIT_CRITICAL(&sensorMux);
           if(sendTelemetry && response["telemetryStored"].as<bool>())lastTelemetry=millis();
           JsonVariant cmd=response["command"];
           // No remote command is queued unless both local and cloud gates
@@ -219,8 +224,16 @@ void iotCloudTick(){
   // Protect against a remote start lasting longer than 10 minutes even if
   // ordinary manual override duration was configured to 120 minutes.
   if(remoteManualActive){
+    bool gateKnown=false,gateAllowed=false;
+    portENTER_CRITICAL(&sensorMux);
+    gateKnown=cloudGateKnown;gateAllowed=cloudRemoteAllowed;
+    portEXIT_CRITICAL(&sensorMux);
     if(!manualOverrideActive||!manualPumpState)remoteManualActive=false;
-    else if((uint32_t)(millis()-remoteManualStart)>=MAX_REMOTE_MANUAL_MS){
+    else if(!managementAllowsManual()||!featureSsrEnabled()||
+            (gateKnown&&!gateAllowed)){
+      stopManualOverride("remote mode disabled or owner revoked cloud control");
+      remoteManualActive=false;
+    }else if((uint32_t)(millis()-remoteManualStart)>=MAX_REMOTE_MANUAL_MS){
       stopManualOverride("10-minute remote run maximum");
       remoteManualActive=false;
     }

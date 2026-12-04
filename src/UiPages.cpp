@@ -234,13 +234,13 @@ void uiDisplayTimeoutTick() {
 void uiDisplayTimeoutDraw() {
   const Theme& t = themeGet();
   pageHeader("SCREEN TIMEOUT");
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 50); canvas.print("DIMMING STARTS AFTER");
-  canvas.setTextSize(4); canvas.setTextColor(t.accent, t.bg);
+  uiFontLarge(); canvas.setTextColor(t.accent, t.bg);
   canvas.setCursor(10, 75); canvas.printf("%u", toDraft);
-  canvas.setTextSize(2); canvas.setTextColor(t.fg, t.bg);
+  uiFontBody(); canvas.setTextColor(t.fg, t.bg);
   canvas.setCursor(90, 95); canvas.print("s");
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 150); canvas.print("0 = disabled");
   pageFooter("ROTATE: ADJUST  PRESS: SAVE  HOLD: BACK");
   canvas.pushSprite(0, 0);
@@ -263,11 +263,11 @@ void uiDisplayDimTick() {
 void uiDisplayDimDraw() {
   const Theme& t = themeGet();
   pageHeader("DIM STEP");
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 50); canvas.print("BRIGHTNESS DROPS BY");
-  canvas.setTextSize(4); canvas.setTextColor(t.accent, t.bg);
+  uiFontLarge(); canvas.setTextColor(t.accent, t.bg);
   canvas.setCursor(10, 75); canvas.printf("%u%%", dimDraft);
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 140); canvas.print("Minimum brightness: 40%");
   pageFooter("ROTATE: ADJUST  PRESS: SAVE  HOLD: BACK");
   canvas.pushSprite(0, 0);
@@ -294,17 +294,17 @@ void uiDisplayDateTimeDraw() {
   if (!dtEditorActive) {
     const Theme& t = themeGet();
     pageHeader("DATE & TIME");
-    canvas.setTextSize(1);
+    uiFontBody();
     for (int i = 0; i < DT_MENU_COUNT; i++) {
       int y = 50 + i * 34;
       if (i == dtMenuSel) canvas.fillRoundRect(8, y - 2, W - 16, 30, 6, t.selBg);
       canvas.setTextColor(i == dtMenuSel ? t.selFg : t.fg,
                           i == dtMenuSel ? t.selBg : t.bg);
-      canvas.setTextSize(2);
+      uiFontBody();
       canvas.setCursor(16, y + 4);
       canvas.print(dtMenuLabels[i]);
     }
-    canvas.setTextSize(1);
+    uiFontClassic();
     canvas.setTextColor(t.muted, t.bg);
     canvas.setCursor(10, H - 42);
     canvas.printf("Now: %s", timeFormatFull().c_str());
@@ -318,7 +318,7 @@ void uiDisplayDateTimeDraw() {
   // ── editor mode ──
   const Theme& t = themeGet();
   pageHeader("SET DATE & TIME");
-  canvas.setTextSize(1);
+  uiFontBody();
   const char* labels[] = {"Year","Month","Day","Hour","Minute","Second","SAVE"};
   for (int i = 0; i < 7; i++) {
     int y = 40 + i * 20;
@@ -336,7 +336,7 @@ void uiDisplayDateTimeDraw() {
       canvas.setCursor(150, y); canvas.print("PRESS");
     }
   }
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontClassic(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 194);
   canvas.printf("Now: %s", timeFormatFull().c_str());
   pageFooter("ROTATE: EDIT  PRESS: NEXT/SAVE  HOLD: CANCEL");

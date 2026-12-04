@@ -1,6 +1,7 @@
 #include "DisplayEngine.h"
 #include "Scheduler.h"
 #include "UiState.h"
+#include "SmartTankState.h"
 #include <Preferences.h>
 #include <Arduino.h>
 
@@ -31,6 +32,7 @@ void showAwake(uint32_t now,bool announce) {
   if(announce)wakeNoticeUntil=now+2000UL;
   applyBrightness(100);
   uiGoRoot();
+  lastDisplayUpdate=0; // refresh immediately so the wake indicator is visible
 }
 }
 
@@ -136,6 +138,7 @@ void displayEngineTick(){
     // Never lower the backlight beneath 40% in ordinary inactivity mode:
     // switch to an informative live clock + tank screensaver instead.
     saverActive=true;
+    lastDisplayUpdate=0; // show the clock as soon as we reach idle 40%
   }
   lastActivity=now;
 }

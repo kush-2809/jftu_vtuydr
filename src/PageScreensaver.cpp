@@ -59,6 +59,47 @@ void weatherSymbol(int x, int y, int code, uint16_t ink, uint16_t accent) {
       canvas.fillCircle(x - 8 + i * 9, y + 16, 2, accent);
   }
 }
+// Larger condition artwork sized for the uncluttered weather panel.
+void weatherHero(int cx, int cy, int code, const Theme& t) {
+  const bool night = timeIsValid() && ([]() {
+    time_t current = time(nullptr);
+    struct tm lt = {};
+    localtime_r(&current, &lt);
+    return lt.tm_hour < 6 || lt.tm_hour >= 18;
+  })();
+  const bool clear = code == 0 || code == 1;
+  const bool partial = code == 2;
+  if (clear || partial) {
+    if (night) {
+      // Solid crescent with a background-colour cutout, not a mirrored glyph.
+      canvas.fillCircle(cx - 2, cy, 18, t.accent);
+      canvas.fillCircle(cx + 7, cy - 7, 17, t.bg);
+    } else {
+      canvas.fillCircle(cx, cy, 12, t.accent);
+      for (int a = 0; a < 8; ++a) {
+        const float rad = PI * a / 4.0f;
+        canvas.drawLine(cx + (int)(16 * cosf(rad)),
+                        cy + (int)(16 * sinf(rad)),
+                        cx + (int)(21 * cosf(rad)),
+                        cy + (int)(21 * sinf(rad)), t.accent);
+      }
+    }
+    if (clear) return;
+  }
+  // Cloud/rain icon scaled for the reference's generous icon area.
+  const int cloudY = partial ? cy + 9 : cy;
+  canvas.fillCircle(cx - 8, cloudY + 3, 10, t.fg);
+  canvas.fillCircle(cx + 5, cloudY - 4, 13, t.fg);
+  canvas.fillRoundRect(cx - 20, cloudY + 2, 42, 13, 6, t.fg);
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95) {
+    for (int i = 0; i < 3; ++i)
+      canvas.drawLine(cx - 14 + i * 12, cloudY + 19,
+                      cx - 18 + i * 12, cloudY + 25, t.accent);
+  } else if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) {
+    for (int i = 0; i < 3; ++i)
+      canvas.fillCircle(cx - 13 + i * 12, cloudY + 23, 2, t.accent);
+  }
+}
 void miniTank(int x, int y, int w, int h, uint16_t ink,
               uint16_t water, uint16_t background) {
   const int top = y + 6;
@@ -139,25 +180,36 @@ void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date
   const int split = W * 56 / 100;
   canvas.drawFastVLine(split, 140, H - 149, subdued);
 
-  // Spacious, unboxed weather composition: one strong temperature,
-  // hand-drawn condition icon, subdued description and small status.
-  canvas.setFont(&fonts::Font2);
-  canvas.setTextSize(1);
-  label(13, 143, "OUTDOOR", subdued, bg);
-  weatherSymbol(34, 183, weather.valid ? weather.weatherCode : -1, ink, blue);
+  // Reference-style panel: big icon + dominant temperature on one row,
+  // weather condition on the next, feels-like/humidity at the foot.
+  weatherHero(38, 174, weather.valid ? weather.weatherCode : -1, t);
   canvas.setFont(&fonts::Font4);
-  char temp[16];
+  canvas.setTextSize(2);
+  char temp[14];
   if (weather.valid) snprintf(temp, sizeof(temp), "%.0f", weather.temperatureC);
   else snprintf(temp, sizeof(temp), "--");
-  label(64, 159, temp, ink, bg);
-  // Separate degree mark and unit; avoids oversized/blocky 'C' in Font4.
-  const int degX = 64 + canvas.textWidth(temp) + 5;
-  canvas.drawCircle(degX, 164, 2, ink);
+  const int maxTempW = split - 77;
+  if (canvas.textWidth(temp) > maxTempW) canvas.setTextSize(1);
+  label(73, 146, temp, ink, bg);
+  const int temperatureEnd = 73 + canvas.textWidth(temp);
+  canvas.setTextSize(1);
   canvas.setFont(&fonts::Font2);
-  label(degX + 5, 162, "C", ink, bg);
-  fitted(13, 207, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
+  const int degreeX = temperatureEnd + 3;
+  canvas.drawCircle(degreeX + 2, 155, 3, ink);
+  label(degreeX + 9, 150, "C", ink, bg);
+
+  canvas.setFont(&fonts::Font2);
+  fitted(13, 201, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
          String("WEATHER OFFLINE"), split - 25, subdued, bg);
-  canvas.drawFastHLine(13, 226, split - 26, t.selBg);
+  if (weather.valid && weather.detailsValid) {
+    char details[42];
+    snprintf(details, sizeof(details), "Feels %.0f  Hum %d%%",
+             weather.feelsLikeC, weather.humidityPercent);
+    fitted(13, 220, String(details), split - 22, subdued, bg);
+  } else {
+    fitted(13, 220, weather.valid ? "CURRENT CONDITIONS" : "CHECK CONNECTION",
+           split - 22, subdued, bg);
+  }
   miniTank(split + 10, 145, 43, 76, ink, t.tankWater, bg);
   canvas.setFont(&fonts::Font4);
   char pct[16];

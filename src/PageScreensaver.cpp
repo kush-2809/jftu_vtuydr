@@ -97,9 +97,9 @@ void clockText(int top, int bottom, uint16_t ink, uint16_t bg) {
   canvas.setFont(&fonts::Font2);
 }
 void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date) {
-  const uint16_t bg = TFT_WHITE, ink = TFT_BLACK;
-  const uint16_t subdued = 0x7BEF;
-  const uint16_t blue = 0x3D5F;
+  const uint16_t bg = t.bg, ink = t.fg;
+  const uint16_t subdued = t.muted;
+  const uint16_t blue = t.accent;
   canvas.fillSprite(bg);
   canvas.setFont(&fonts::Font2);
   canvas.setTextSize(1);
@@ -131,7 +131,7 @@ void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date
   fitted(12, 215, pumpRunning() ? "PUMP RUNNING" : "PUMP STANDBY",
          split - 20, pumpRunning() ? blue : subdued, bg);
 
-  miniTank(split + 10, 145, 43, 76, ink, blue, bg);
+  miniTank(split + 10, 145, 43, 76, ink, t.tankWater, bg);
   canvas.setFont(&fonts::Font4);
   char pct[16];
   if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
@@ -147,8 +147,8 @@ void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date
          tankValid() ? ink : subdued, bg);
 }
 void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date) {
-  const uint16_t bg = TFT_WHITE, ink = TFT_BLACK;
-  const uint16_t subdued = 0x7BEF, blue = 0x3D5F;
+  const uint16_t bg = t.bg, ink = t.fg;
+  const uint16_t subdued = t.muted, blue = t.accent;
   canvas.fillSprite(bg);
   canvas.setFont(&fonts::Font2);
   canvas.setTextSize(1);
@@ -171,7 +171,7 @@ void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date
          String("WEATHER OFFLINE"), W - 75, subdued, bg);
   canvas.drawFastHLine(10, 198, W - 20, subdued);
 
-  miniTank(17, 219, 61, 82, ink, blue, bg);
+  miniTank(17, 219, 61, 82, ink, t.tankWater, bg);
   canvas.setFont(&fonts::Font4);
   char pct[16];
   if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);

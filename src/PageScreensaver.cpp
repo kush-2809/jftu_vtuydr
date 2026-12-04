@@ -195,7 +195,7 @@ void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date
   const int gap = 8;
   const int x = 9, y = 133, h = H - 142;
   const int leftW = (W - 3 * 9 - gap) / 2;
-  weatherBlock(t, x, y, leftW, h);
+  weatherBlock(t, weather, x, y, leftW, h);
   tankBlock(t, x + leftW + gap, y, W - 9 - (x + leftW + gap), h);
 }
 
@@ -204,7 +204,7 @@ void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date
   topLine(t, weather, date);
   clockText(33, 115, t.fg, t.bg);
   canvas.drawFastHLine(9, 119, W - 18, t.accent);
-  weatherBlock(t, 9, 129, W - 18, 83);
+  weatherBlock(t, weather, 9, 129, W - 18, 83);
   tankBlock(t, 9, 220, W - 18, H - 229);
 }
 } // namespace

@@ -332,6 +332,13 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <button type="submit">Save tank configuration</button><div id="settingsmsg" class="message" role="status"></div>
 </form></div>
 <div class="panel" style="margin-bottom:14px">
+<h2>Temporary SSR load test</h2>
+<p class="muted">For supervised bench testing with a 100 W lamp only. Bypasses the 15-minute water-rise (dry-run) detection for up to 60 minutes. This does not force the SSR on or bypass sensor/LoRa checks, the tank OFF threshold, or the maximum pump runtime. Automatically resets after 60 minutes or on ESP32 restart.</p>
+<div class="help" id="dryRunTestStatus">Dry-run protection: checking...</div>
+<div class="actions"><button type="button" class="danger" id="dryRunTestEnable">Disable dry-run for 60 min</button><button type="button" class="alt" id="dryRunTestDisable">Restore dry-run now</button></div>
+<div class="message" id="dryRunTestMessage" role="status"></div>
+</div>
+<div class="panel" style="margin-bottom:14px">
 <h2>Factory reset</h2><p class="muted">Danger: erases stored tank settings, controller name, thresholds, Wi-Fi credentials and administrator password. The ESP32 will restart in setup mode.</p>
 <label for="factoryConfirm">Type ERASE ALL SETTINGS to confirm</label><input id="factoryConfirm" autocomplete="off" placeholder="ERASE ALL SETTINGS">
 <button type="button" class="danger" id="factoryReset">Erase all device settings</button>
@@ -358,6 +365,7 @@ let loc={city:"",country:"",lat:0,lon:0,tz:"",offset:330}, weatherUpdated=0;
 async function request(url,method,body){
   const opts={method:method||"GET",cache:"no-store",credentials:"same-origin",headers:{}};
   if(body){opts.headers["Content-Type"]="application/x-www-form-urlencoded";opts.body=new URLSearchParams(body);}
+  if(url==="/api/admin/dry-run-test" && method==="POST")opts.headers["X-SmartTank-Action"]="1";
   if(url==="/api/operating-settings" && method==="POST")opts.headers["X-SmartTank-Settings"]="1";
   if(["/api/pump/start","/api/pump/stop","/api/auto"].includes(url) && method==="POST")opts.headers["X-SmartTank-Control"]="1";
   if(["/api/display","/api/network-config","/api/wifi/scan","/save","/api/location","/api/system/retry","/api/system/action","/api/system/mode","/api/scheduler"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
@@ -474,6 +482,7 @@ function showPage(id){
  if(id==="network")loadNetwork().catch(()=>{});
  if(id==="location")loadLocation().catch(()=>{});
  if(id==="system")loadSystemInfo();
+ if(id==="configuration")loadDryRunTest();
 }
 async function switchPage(id){
  if(id!=="configuration"){
@@ -820,6 +829,36 @@ $("brandingForm").onsubmit=async e=>{
   brandingDirty=false;await refresh();
  }catch(err){$("brandingMsg").textContent="Save failed: "+err.message;}
 };
+async function loadDryRunTest(){
+ if(!adminActive)return;
+ try{
+  const state=await request("/api/admin/dry-run-test");
+  const remaining=Number(state.remainingSeconds)||0;
+  const minutes=Math.floor(remaining/60);
+  const seconds=String(remaining%60).padStart(2,"0");
+  $("dryRunTestStatus").textContent=state.active?
+    "TEST ACTIVE — dry-run bypass ends in "+minutes+":"+seconds+" (or on restart)":
+    "Dry-run protection: ENABLED (normal 15-minute water-rise check)";
+  $("dryRunTestEnable").disabled=Boolean(state.active);
+  $("dryRunTestDisable").disabled=!state.active;
+ }catch(err){$("dryRunTestStatus").textContent="Unable to read test status: "+err.message;}
+}
+$("dryRunTestEnable").onclick=async()=>{
+ if(adminRequired())return;
+ if(!confirm("Disable ONLY water-rise detection for at most 60 minutes? Keep the lamp and SSR supervised. Other safety stops remain active."))return;
+ try{
+  $("dryRunTestMessage").textContent=await request("/api/admin/dry-run-test","POST",{enabled:"1"});
+  await loadDryRunTest();
+ }catch(err){$("dryRunTestMessage").textContent="Test mode failed: "+err.message;}
+};
+$("dryRunTestDisable").onclick=async()=>{
+ if(adminRequired())return;
+ try{
+  $("dryRunTestMessage").textContent=await request("/api/admin/dry-run-test","POST",{enabled:"0"});
+  await loadDryRunTest();
+ }catch(err){$("dryRunTestMessage").textContent="Restore failed: "+err.message;}
+};
+setInterval(()=>{if(adminActive && document.getElementById("configuration").classList.contains("active"))loadDryRunTest();},5000);
 $("tankForm").onsubmit=async e=>{
  e.preventDefault();
  if(adminRequired())return;

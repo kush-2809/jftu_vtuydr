@@ -11,7 +11,7 @@ namespace {
 Preferences prefs;
 uint16_t timeoutSec=15;
 uint8_t dimStep=10;
-uint32_t lastActivity=0,lastTickMs=0,wakeNoticeUntil=0;
+uint32_t lastActivity=0,lastTickMs=0;
 uint8_t currentBrightness=100;
 bool dimmed=false,sleepBacklightOff=false;
 bool saverActive=false,sleepWindowAwake=false;
@@ -24,15 +24,14 @@ void applyBrightness(uint8_t percent) {
   dimmed=percent<100;
   backlightSet(percent/100.0f);
 }
-void showAwake(uint32_t now,bool announce) {
+void showAwake(uint32_t now) {
   sleepBacklightOff=false;
   saverActive=false;
   sleepWindowAwake=inSleepWindow();
   lastActivity=now;
-  if(announce)wakeNoticeUntil=now+2000UL;
   applyBrightness(100);
   uiGoRoot();
-  lastDisplayUpdate=0; // refresh immediately so the wake indicator is visible
+  lastDisplayUpdate=0; // refresh the regular dashboard immediately
 }
 }
 
@@ -45,7 +44,7 @@ void displayEngineInit() {
   if(dimStep>20)dimStep=20;
   if(timeoutSec>600)timeoutSec=600;
   lastActivity=millis();
-  lastTickMs=0;wakeNoticeUntil=0;
+  lastTickMs=0;
   sleepBacklightOff=false;
   sleepWindowAwake=false;
   saverActive=false;
@@ -71,9 +70,6 @@ uint8_t displayGetDimStep(){return dimStep;}
 bool displayIsDimmed(){return dimmed;}
 uint8_t displayBrightnessPercent(){return currentBrightness;}
 bool displayScreensaverActive(){return saverActive;}
-bool displayWakeNoticeActive(){
-  return wakeNoticeUntil && (int32_t)(wakeNoticeUntil-millis())>0;
-}
 void displayAdjustBrightness(int8_t direction){
   if(saverActive||sleepBacklightOff)return;
   int next=currentBrightness+direction*10;
@@ -84,7 +80,7 @@ void displayAdjustBrightness(int8_t direction){
   applyBrightness((uint8_t)next);
 }
 void displayWake(){
-  showAwake(millis(),false);
+  showAwake(millis());
 }
 void displayMarkActivity(){
   lastActivity=millis();
@@ -93,7 +89,7 @@ void displayMarkActivity(){
 // Important: first rotation must not simultaneously adjust brightness or menu.
 bool displayHandleWakeInput(){
   if(!sleepBacklightOff&&!saverActive)return false;
-  showAwake(millis(),true);
+  showAwake(millis());
   return true;
 }
 
@@ -112,7 +108,6 @@ void displayEngineTick(){
         saverActive=false;
         sleepBacklightOff=true;
         sleepWindowAwake=false;
-        wakeNoticeUntil=0;
         applyBrightness(0);
       }
     }
@@ -120,7 +115,7 @@ void displayEngineTick(){
   }
   // Sleep window ended: restore full brightness and dashboard.
   if(sleepBacklightOff||sleepWindowAwake){
-    showAwake(now,false);
+    showAwake(now);
     sleepWindowAwake=false;
     return;
   }

@@ -39,7 +39,7 @@ void statusMessage(const char* status) {
   strlcpy(shared.status, status, sizeof(shared.status));
   portEXIT_CRITICAL(&weatherMux);
 }
-bool fetchWeather(float latitude, float longitude, float& temp, int& code) {
+bool fetchWeather(float latitude, float longitude, float& temp, int& code, float& feels, int& humidity, bool& detailsOk) {
   WiFiClientSecure tls;
   // Only informational weather data, never pump controls.
   // TODO: validate the Open-Meteo certificate chain in production.
@@ -49,7 +49,7 @@ bool fetchWeather(float latitude, float longitude, float& temp, int& code) {
   HTTPClient http;
   const String url = String("https://api.open-meteo.com/v1/forecast?latitude=")
       + String(latitude, 5) + "&longitude=" + String(longitude, 5)
-      + "&current=temperature_2m,weather_code";
+      + "&current=temperature_2m,weather_code,apparent_temperature,relative_humidity_2m";
   // HTTP/1.0 avoids chunked stream parsing problems in some ESP32 cores.
   http.useHTTP10(true);
   if (!http.begin(tls, url)) {
@@ -96,6 +96,18 @@ bool fetchWeather(float latitude, float longitude, float& temp, int& code) {
   if (!isfinite(value) || value < -100 || value > 80 || weather < 0 || weather > 99) {
     statusMessage("Weather values invalid");
     return false;
+  }
+  detailsOk = false;
+  if (!current["apparent_temperature"].isNull() &&
+      !current["relative_humidity_2m"].isNull()) {
+    const float apparent = current["apparent_temperature"].as<float>();
+    const int relative = current["relative_humidity_2m"].as<int>();
+    if (isfinite(apparent) && apparent > -100 && apparent < 100 &&
+        relative >= 0 && relative <= 100) {
+      feels = apparent;
+      humidity = relative;
+      detailsOk = true;
+    }
   }
   temp = value;
   code = weather;
@@ -152,12 +164,17 @@ void worker(void*) {
         (!attempted || millis() - lastAttempt >= interval)) {
       attempted = true;
       lastAttempt = millis();
-      float temp = 0;
+      float temp = 0, feels = 0;
+      int humidity = 0;
+      bool detailsOk = false;
       int code = -1;
-      if (fetchWeather(lat, lon, temp, code)) {
+      if (fetchWeather(lat, lon, temp, code, feels, humidity, detailsOk)) {
         portENTER_CRITICAL(&weatherMux);
         shared.valid = true;
         shared.temperatureC = temp;
+        shared.feelsLikeC = feels;
+        shared.humidityPercent = humidity;
+        shared.detailsValid = detailsOk;
         shared.weatherCode = code;
         strlcpy(shared.status, "ESP weather updated", sizeof(shared.status));
         shared.updatedAtMs = millis();
@@ -197,6 +214,7 @@ bool weatherServiceAcceptPortal(float latitude, float longitude,
   // Location may have changed while reading Preferences. Next background
   // pass invalidates this cache if a different location is configured.
   shared.temperatureC = temperatureC;
+  shared.detailsValid = false; // Portal only provides temperature and weather code.
   shared.weatherCode = weatherCode;
   shared.updatedAtMs = millis();
   shared.valid = true;

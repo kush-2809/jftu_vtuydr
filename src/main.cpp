@@ -15,6 +15,7 @@
 #include "TimeService.h"
 #include "Scheduler.h"
 #include "DisplayEngine.h"
+#include "PageScreensaver.h"
 #include "UiPages.h"
 #include "Telemetry.h"
 #include "Management.h"
@@ -31,7 +32,8 @@
 // DISPLAY ROUTER
 // ==========================================
 void drawCurrentScreen() {
-  if (!displayReady) return;
+  if (!displayReady || displayBrightnessPercent()==0) return;
+  if (displayScreensaverActive()) { drawClockTankScreensaver(); return; }
   switch (uiPage()) {
     case Page::Dashboard:          drawDashboard(); return;
     case Page::MainMenu:           uiMenuDraw("MAIN MENU", 0); return;
@@ -169,5 +171,6 @@ void loop() {
   if (now - lastDisplayUpdate >= DISPLAY_INTERVAL) {
     lastDisplayUpdate = now;
     drawCurrentScreen();
+    if (!displayScreensaverActive()) drawDisplayWakeIndicator();
   }
 }

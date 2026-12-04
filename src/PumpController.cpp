@@ -42,6 +42,9 @@ static time_t retryTargetEpoch = 0;
 static bool retryWarningWasActive = false;
 static unsigned long lastRetryWarningBeep = 0;
 static unsigned long resumeSensorValidSince = 0;
+// Volatile pause state: preserve active Auto/Alarm fill through a brief LoRa outage.
+static bool loraFillPaused = false;
+static unsigned long loraRestoredSince = 0;
 
 static time_t calculateNextRetryTarget() {
   if (!timeIsValid()) return 0;
@@ -302,6 +305,8 @@ bool startAlarmFill(const char* reason) {
 }
 
 void stopAutomaticFilling(const char* reason, bool scheduleRetry) {
+  loraFillPaused = false;
+  loraRestoredSince = 0;
   drivePumpOutput(false);
   setAutoPendingOn(false);
   Serial.printf("FILL STOPPED: %s\n", reason ? reason : "unspecified");
@@ -377,12 +382,16 @@ void processBootResume() {
 }
 
 void updateAutomaticPumpController() {
+  // If a pre-outage fill is pending, process the live LoRa pause path first.
+  // Boot-resume retains its separate power-recovery handling.
   processBootResume();
 
   if (!featureSsrEnabled()) {
     if (manualOverrideActive) stopManualOverride("SSR interlock disabled");
     drivePumpOutput(false);
     setAutoPendingOn(false);
+    loraFillPaused = false;
+    loraRestoredSince = 0;
     if (autoPumpState == AUTO_FILLING) autoPumpState = AUTO_WAIT_SENSOR;
     alarmFillActive = false;
     return;
@@ -425,13 +434,39 @@ void updateAutomaticPumpController() {
 
   const unsigned long now = millis();
   if (!sensorIsAvailable()) {
+    loraRestoredSince = 0;
     if (autoPumpState == AUTO_FILLING) {
+      // STOP the physical SSR immediately, but retain the fill intent.
+      // ON is a start threshold, not a condition for continuing a fill.
       drivePumpOutput(false);
-      setAutoPendingOn(false);
+      loraFillPaused = true;
       autoPumpState = AUTO_WAIT_SENSOR;
-      alarmFillActive = false;
-      Serial.println("SAFETY STOP: LoRa/sensor data unavailable");
+      // Keep auto-pend in NVS so an intervening power cut also knows
+      // that this automatic fill had not reached its OFF threshold.
+      Serial.println("SAFETY PAUSE: LoRa/sensor missing; fill intent retained");
     } else if (autoPumpState == AUTO_IDLE) {
+      autoPumpState = AUTO_WAIT_SENSOR;
+    }
+    return;
+  }
+
+  if (autoPumpState == AUTO_WAIT_SENSOR && loraFillPaused) {
+    // Fresh readings must remain valid for 2 seconds before SSR re-enable.
+    if (!loraRestoredSince) loraRestoredSince = now ? now : 1;
+    if ((uint32_t)(now - loraRestoredSince) < 2000UL) return;
+
+    // Respect updated configuration and current level, never blindly restart.
+    if ((!managementAllowsAuto() && !alarmFillActive) ||
+        !featureSsrEnabled() || waterLevelPercent >= pumpAutoOffLevel) {
+      stopAutomaticFilling("LoRa restored: target reached or mode disabled", false);
+      return;
+    }
+    loraFillPaused = false;
+    loraRestoredSince = 0;
+    startAutomaticFilling("continue interrupted fill after LoRa recovery");
+    if (autoPumpState != AUTO_FILLING || !manualPumpState) {
+      // Keep output safely OFF if an interlock/storage write rejected restart.
+      drivePumpOutput(false);
       autoPumpState = AUTO_WAIT_SENSOR;
     }
     return;

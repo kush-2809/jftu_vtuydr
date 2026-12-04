@@ -349,7 +349,7 @@ void uiSystemCleanTick() {
 void uiSystemCleanDraw() {
   const Theme& t = themeGet();
   simpleHeader(cleanTitle(uiPage()));
-  canvas.setTextSize(1);
+  uiFontBody();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 59);
   if (uiPage() == Page::CleanReboot) canvas.print("Restart Smart Tank controller?");
@@ -425,17 +425,17 @@ void uiSystemRetryDraw() {
   const Theme& t = themeGet();
   simpleHeader("SYSTEM RETRY");
   const bool warning = pumpRetryWarningActive();
-  canvas.setTextSize(1);
+  uiFontBody();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 48);
   canvas.print("PUMP RECOVERY STATUS");
-  canvas.setTextSize(2);
+  uiFontBody();
   canvas.setTextColor(warning ? t.err : (autoPumpState == AUTO_RETRY_WAIT ? t.warn : t.ok), t.bg);
   canvas.setCursor(10, 65);
   if (warning && autoPumpState == AUTO_FILLING) canvas.print("RETRY IN PROGRESS");
   else canvas.print(warning ? "NO WATER DETECTED" : autoPumpState == AUTO_RETRY_WAIT ? "RETRY WAIT" : "NO ACTIVE ALERT");
 
-  canvas.setTextSize(1);
+  uiFontBody();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 99);
   canvas.printf("Failed attempts: %u", pumpFailedAttemptCount());
@@ -458,11 +458,11 @@ void uiSystemRetryDraw() {
   const char* fields[] = {"HOUR", "MINUTE", "SAVE TIME", "CLEAR TIME"};
   char value[12];
   snprintf(value, sizeof(value), "%02u:%02u", hh, mm);
-  canvas.setTextSize(3);
+  uiFontLarge();
   canvas.setTextColor(t.fg, t.bg);
   canvas.setCursor(10, 186);
   canvas.print(value);
-  canvas.setTextSize(1);
+  uiFontClassic();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 220);
   canvas.printf("Edit: %s", fields[retryUiLoaded ? retryEditStep : 0]);

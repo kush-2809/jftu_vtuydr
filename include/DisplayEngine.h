@@ -14,3 +14,7 @@ uint16_t displayGetTimeoutSeconds();
 void     displaySetDimStep(uint8_t percent);
 uint8_t  displayGetDimStep();
 void displayAdjustBrightness(int8_t direction);
+// Display-only idle state. Inputs are consumed when waking a sleeping screen.
+bool displayScreensaverActive();
+bool displayHandleWakeInput();
+bool displayWakeNoticeActive();

@@ -170,7 +170,11 @@ void loop() {
   }
 
   unsigned long now = millis();
-  if (now - lastDisplayUpdate >= DISPLAY_INTERVAL) {
+  // Idle clock only needs a one-second refresh. Keep normal pages and
+  // wake feedback at the existing responsive 150 ms cadence.
+  const unsigned long frameInterval=displayScreensaverActive()
+      ? 1000UL : DISPLAY_INTERVAL;
+  if (now - lastDisplayUpdate >= frameInterval) {
     lastDisplayUpdate = now;
     drawCurrentScreen();
     if (!displayScreensaverActive()) drawDisplayWakeIndicator();

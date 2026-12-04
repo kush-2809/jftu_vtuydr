@@ -536,8 +536,8 @@ String escapeJson(const String& value) {
   String out; out.reserve(value.length() + 8);
   for (size_t i = 0; i < value.length(); ++i) {
     unsigned char c = value[i];
-    if (c == '"') out += "\\\"";
-    else if (c == '\\') out += "\\\\";
+    if (c == '"') out += "\"";
+    else if (c == '\\') out += "\\";
     else if (c == '\n') out += "\\n";
     else if (c == '\r') out += "\\r";
     else if (c == '\t') out += "\\t";
@@ -593,10 +593,10 @@ void handleAdminLogout() {
 void handleDryRunTestGet() {
   if (!portalAuthCheck(server)) return;
   const bool active = dryRunTestActive();
-  String json = "{\\\"active\\\":";
+  String json = "{\"active\":";
   json += active ? "true" : "false";
-  json += ",\\\"remainingSeconds\\\":" + String(dryRunTestRemainingSeconds());
-  json += ",\\\"limitSeconds\\\":3600}";
+  json += ",\"remainingSeconds\":" + String(dryRunTestRemainingSeconds());
+  json += ",\"limitSeconds\":3600}";
   server.send(200, "application/json", json);
 }
 void handleDryRunTestPost() {
@@ -610,6 +610,9 @@ void handleDryRunTestPost() {
     sendMessage(400, "enabled must be 0 or 1"); return;
   }
   const bool enabled = server.arg("enabled") == "1";
+  if (enabled && dryRunTestActive()) {
+    sendMessage(409, "Test already active; cannot extend the current test window."); return;
+  }
   dryRunTestSetEnabled(enabled);
   sendMessage(200, enabled
       ? "Dry-run rise detection bypassed for up to 60 minutes. Other interlocks remain active."

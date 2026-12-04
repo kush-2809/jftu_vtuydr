@@ -3,6 +3,9 @@
 struct WeatherSnapshot {
   bool valid = false;
   float temperatureC = 0;
+  float feelsLikeC = 0;
+  int humidityPercent = 0;
+  bool detailsValid = false;
   int weatherCode = -1;
   uint32_t updatedAtMs = 0;
   char city[40] = {};

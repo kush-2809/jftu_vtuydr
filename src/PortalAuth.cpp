@@ -31,18 +31,43 @@ String hexEncode(const uint8_t* input, size_t n) {
 // PBKDF2-HMAC-SHA256 (RFC 8018). This produces identical verifier bytes
 // to the former mbedtls_pkcs5_pbkdf2_hmac call, preserving existing NVS PINs.
 // The Arduino PlatformIO toolchain does not provide mbedtls/pkcs5.h.
+// The selected PlatformIO mbedTLS build exports SHA256 digest primitives but
+// disables the high-level HMAC helpers. Implement RFC 2104 HMAC-SHA256 from
+// those supported primitives, preserving existing RFC 8018 PBKDF2 verifiers.
+bool sha256Digest(const mbedtls_md_info_t* md,
+                  const uint8_t* a,size_t aLen,
+                  const uint8_t* b,size_t bLen,
+                  uint8_t out[32]) {
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  int rc=mbedtls_md_setup(&ctx,md,0);
+  if(rc==0)rc=mbedtls_md_starts(&ctx);
+  if(rc==0)rc=mbedtls_md_update(&ctx,a,aLen);
+  if(rc==0&&b&&bLen)rc=mbedtls_md_update(&ctx,b,bLen);
+  if(rc==0)rc=mbedtls_md_finish(&ctx,out);
+  mbedtls_md_free(&ctx);
+  return rc==0;
+}
 bool hmacSha256(const mbedtls_md_info_t* md,
                 const unsigned char* key,size_t keyLen,
                 const unsigned char* data,size_t dataLen,
                 uint8_t out[32]) {
-  mbedtls_md_context_t ctx;
-  mbedtls_md_init(&ctx);
-  int rc=mbedtls_md_setup(&ctx,md,1);
-  if(rc==0)rc=mbedtls_md_hmac_starts(&ctx,key,keyLen);
-  if(rc==0)rc=mbedtls_md_hmac_update(&ctx,data,dataLen);
-  if(rc==0)rc=mbedtls_md_hmac_finish(&ctx,out);
-  mbedtls_md_free(&ctx);
-  return rc==0;
+  uint8_t keyBlock[64]={};
+  if(keyLen>sizeof(keyBlock)){
+    if(!sha256Digest(md,key,keyLen,nullptr,0,keyBlock))return false;
+  }else if(keyLen)memcpy(keyBlock,key,keyLen);
+  uint8_t innerPad[64],outerPad[64],inner[32]={};
+  for(size_t i=0;i<64;i++){
+    innerPad[i]=keyBlock[i]^0x36;
+    outerPad[i]=keyBlock[i]^0x5c;
+  }
+  const bool first=sha256Digest(md,innerPad,sizeof(innerPad),data,dataLen,inner);
+  const bool ok=first&&sha256Digest(md,outerPad,sizeof(outerPad),inner,sizeof(inner),out);
+  memset(keyBlock,0,sizeof(keyBlock));
+  memset(innerPad,0,sizeof(innerPad));
+  memset(outerPad,0,sizeof(outerPad));
+  memset(inner,0,sizeof(inner));
+  return ok;
 }
 bool kdf(const String& password, uint8_t out[32]) {
   const mbedtls_md_info_t* md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);

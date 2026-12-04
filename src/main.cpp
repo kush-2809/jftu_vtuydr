@@ -16,6 +16,7 @@
 #include "Scheduler.h"
 #include "DisplayEngine.h"
 #include "PageScreensaver.h"
+#include "UiTypography.h"
 #include "UiPages.h"
 #include "Telemetry.h"
 #include "Management.h"
@@ -34,6 +35,7 @@
 void drawCurrentScreen() {
   if (!displayReady || displayBrightnessPercent()==0) return;
   if (displayScreensaverActive()) { drawClockTankScreensaver(); return; }
+  uiFontClassic(); // Prevent large clock font leaking into regular TFT pages.
   switch (uiPage()) {
     case Page::Dashboard:          drawDashboard(); return;
     case Page::MainMenu:           uiMenuDraw("MAIN MENU", 0); return;

@@ -91,7 +91,7 @@ void clockText(int top, int bottom, uint16_t ink, uint16_t bg) {
     if (canvas.textWidth(clock) > W - 12) canvas.setFont(&fonts::Font4);
   }
   const int x = (W - canvas.textWidth(clock)) / 2;
-  const int y = top + ((bottom - top) - canvas.fontHeight() * canvas.getTextSize()) / 2;
+  const int y = top + ((bottom - top) - canvas.fontHeight()) / 2;
   label(x < 1 ? 1 : x, y < top ? top : y, clock, ink, bg);
   canvas.setTextSize(1);
   canvas.setFont(&fonts::Font2);

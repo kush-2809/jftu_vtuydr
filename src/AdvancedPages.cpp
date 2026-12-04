@@ -2,6 +2,7 @@
 #include "UiState.h"
 #include "SmartTankState.h"
 #include "Theme.h"
+#include "UiTypography.h"
 #include "Management.h"
 #include "FeatureControl.h"
 #include "PumpController.h"
@@ -19,20 +20,23 @@ static void simpleHeader(const char* title) {
   const Theme& t = themeGet();
   canvas.fillSprite(t.bg);
   canvas.fillRect(0, 0, W, 34, t.headerBg);
-  canvas.setTextSize(2);
-  canvas.setTextColor(t.accent, t.headerBg);
-  canvas.setCursor(8, 9);
-  canvas.print(title);
+  uiFontBody();
+  canvas.setTextColor(t.accent,t.headerBg);
+  canvas.setCursor(8,8);
+  canvas.print(uiFitFontText(String(title),W-16));
+  uiFontClassic();
   canvas.fillRect(0, 34, W, 2, t.accent);
 }
 
 static void simpleFooter(const char* hint) {
   const Theme& t = themeGet();
   canvas.fillRect(0, H - 20, W, 20, t.footerBg);
-  canvas.setTextSize(1);
-  canvas.setTextColor(t.fg, t.footerBg);
-  canvas.setCursor(7, H - 13);
-  canvas.print(hint);
+  uiFontBody();
+  if(canvas.textWidth(hint)>W-14)uiFontClassic();
+  canvas.setTextColor(t.fg,t.footerBg);
+  canvas.setCursor(7,H-(canvas.fontHeight()>11?18:13));
+  canvas.print(uiFitFontText(String(hint),W-14));
+  uiFontClassic();
 }
 
 static int clampValue(int value, int lo, int hi) {
@@ -44,10 +48,11 @@ static void labelValue(int y, const char* label, const String& value,
   const int drawY=y-uiScrollOffset();
   if(drawY<38||drawY>H-28)return;
   const Theme& t=themeGet();
-  canvas.setTextSize(1);canvas.setTextColor(t.muted,t.bg);
-  canvas.setCursor(10,drawY);canvas.print(label);
+  uiFontBody();canvas.setTextColor(t.muted,t.bg);
+  canvas.setCursor(10,drawY);canvas.print(uiFitFontText(String(label),112));
   canvas.setTextColor(valueColor?valueColor:t.fg,t.bg);
-  canvas.setCursor(128,drawY);canvas.print(value);
+  canvas.setCursor(128,drawY);canvas.print(uiFitFontText(value,W-136));
+  uiFontClassic();
 }
 
 // ---------------------------------------------------------------------------
@@ -362,11 +367,12 @@ void uiSystemCleanDraw() {
   for (int i = 0; i < 2; ++i) {
     int y = 155 + i * 42;
     if (cleanChoice == i) canvas.fillRoundRect(16, y, W - 32, 32, 6, t.selBg);
-    canvas.setTextSize(2);
+    uiFontBody();
     canvas.setTextColor(cleanChoice == i ? t.selFg : t.fg,
                         cleanChoice == i ? t.selBg : t.bg);
-    canvas.setCursor(70, y + 8);
+    canvas.setCursor(70,y+8);
     canvas.print(options[i]);
+    uiFontClassic();
   }
   simpleFooter("ROTATE: CHOOSE  PRESS: CONFIRM  HOLD: BACK");
   canvas.pushSprite(0, 0);

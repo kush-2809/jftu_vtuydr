@@ -4,7 +4,6 @@
 #include <WebServer.h>
 #include <esp_system.h>
 #include <mbedtls/md.h>
-#include <mbedtls/pkcs5.h>
 
 namespace {
 constexpr uint32_t SESSION_TTL_MS = 30UL * 60UL * 1000UL;
@@ -29,18 +28,34 @@ String hexEncode(const uint8_t* input, size_t n) {
   }
   return out;
 }
+// PBKDF2-HMAC-SHA256 (RFC 8018). This produces identical verifier bytes
+// to the former mbedtls_pkcs5_pbkdf2_hmac call, preserving existing NVS PINs.
+// The Arduino PlatformIO toolchain does not provide mbedtls/pkcs5.h.
 bool kdf(const String& password, uint8_t out[32]) {
-  mbedtls_md_context_t ctx;
-  mbedtls_md_init(&ctx);
-  const mbedtls_md_info_t* md = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-  if (!md || mbedtls_md_setup(&ctx, md, 1) != 0) {
-    mbedtls_md_free(&ctx); return false;
+  const mbedtls_md_info_t* md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
+  if(!md)return false;
+  uint8_t saltBlock[sizeof(salt)+4];
+  memcpy(saltBlock,salt,sizeof(salt));
+  saltBlock[sizeof(salt)]=0;
+  saltBlock[sizeof(salt)+1]=0;
+  saltBlock[sizeof(salt)+2]=0;
+  saltBlock[sizeof(salt)+3]=1;
+  uint8_t u[32]={},next[32]={},derived[32]={};
+  const unsigned char* key=(const unsigned char*)password.c_str();
+  const size_t keyLen=password.length();
+  if(mbedtls_md_hmac(md,key,keyLen,saltBlock,sizeof(saltBlock),u)!=0)return false;
+  memcpy(derived,u,32);
+  for(unsigned int round=1;round<KDF_ROUNDS;round++){
+    if(mbedtls_md_hmac(md,key,keyLen,u,sizeof(u),next)!=0){
+      memset(u,0,sizeof(u));memset(next,0,sizeof(next));
+      memset(derived,0,sizeof(derived));return false;
+    }
+    for(size_t i=0;i<32;i++)derived[i]^=next[i];
+    memcpy(u,next,32);
   }
-  const int rc = mbedtls_pkcs5_pbkdf2_hmac(
-      &ctx, (const unsigned char*)password.c_str(), password.length(),
-      salt, sizeof(salt), KDF_ROUNDS, 32, out);
-  mbedtls_md_free(&ctx);
-  return rc == 0;
+  memcpy(out,derived,32);
+  memset(u,0,sizeof(u));memset(next,0,sizeof(next));
+  memset(derived,0,sizeof(derived));return true;
 }
 bool matches(const String& supplied) {
   uint8_t actual[32] = {};

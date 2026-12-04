@@ -4,6 +4,7 @@
 #include "TimeService.h"
 #include "TankSettings.h"
 #include "DisplayEngine.h"
+#include "UiTypography.h"
 #include "PumpController.h"
 #include <time.h>
 #include <math.h>
@@ -46,18 +47,20 @@ void drawClockTankScreensaver(){
   // seven-segment TFT clock reference without importing its GPIO code.
   canvas.setFont(&fonts::Font2);
   canvas.setTextSize(1);
-  printAt(margin,8,tankDisplayName(),t.muted,t.bg);
+  printAt(margin,8,uiFitFontText(tankDisplayName(),W/2-margin-6),t.muted,t.bg);
   time_t raw=time(nullptr);
   struct tm local={};
   if(timeIsValid())localtime_r(&raw,&local);
   char date[32]="CLOCK SYNC WAIT";
   if(timeIsValid())strftime(date,sizeof(date),"%a %d %b", &local);
-  const int dateWidth=canvas.textWidth(date);
-  printAt(W-margin-dateWidth,8,date,t.fg,t.bg);
+  const String dateText=uiFitFontText(String(date),W/2-margin-6);
+  const int dateWidth=canvas.textWidth(dateText);
+  printAt(W-margin-dateWidth,8,dateText,t.fg,t.bg);
 
   const String clock=timeFormatHHMM();
   canvas.setFont(&fonts::Font7);
   canvas.setTextSize(1);
+  if(canvas.textWidth(clock)>W-16)canvas.setFont(&fonts::Font4);
   const int clockWidth=canvas.textWidth(clock);
   const int clockX=(W-clockWidth)/2;
   const int clockY=wide?33:46;
@@ -101,7 +104,7 @@ void drawClockTankScreensaver(){
   char litres[40];
   if(valid)snprintf(litres,sizeof(litres),"%.0f / %.0f L",waterVolumeLitres,tankCapacityLitres);
   else snprintf(litres,sizeof(litres),"LoRa: awaiting data");
-  printAt(infoX,panelY+(wide?73:91),litres,valid?t.muted:t.warn,t.panel);
+  printAt(infoX,panelY+(wide?73:91),uiFitFontText(String(litres),W-infoX-margin-8),valid?t.muted:t.warn,t.panel);
   const char* pump=manualPumpState?"PUMP ON":autoPumpState==AUTO_RETRY_WAIT
     ?"RETRY WAIT":"PUMP OFF";
   printAt(infoX,panelY+(wide?88:117),pump,manualPumpState?t.ok:t.muted,t.panel);

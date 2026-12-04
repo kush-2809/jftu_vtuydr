@@ -1,6 +1,7 @@
 #include "UiPages.h"
 #include "UiState.h"
 #include "Theme.h"
+#include "UiTypography.h"
 #include "TimeService.h"
 #include "Scheduler.h"
 #include "DisplayEngine.h"
@@ -17,18 +18,21 @@ static void pageHeader(const char* title) {
   const Theme& t = themeGet();
   canvas.fillSprite(t.bg);
   canvas.fillRect(0, 0, W, 30, t.headerBg);
-  canvas.setTextSize(2);
-  canvas.setTextColor(t.accent, t.headerBg);
-  canvas.setCursor(8, 8);
-  canvas.print(title);
+  uiFontBody();
+  canvas.setTextColor(t.accent,t.headerBg);
+  canvas.setCursor(8,7);
+  canvas.print(uiFitFontText(String(title),W-16));
+  uiFontClassic();
 }
 static void pageFooter(const char* hint) {
   const Theme& t = themeGet();
   canvas.fillRect(0, H - 19, W, 19, t.footerBg);
-  canvas.setTextSize(1);
-  canvas.setTextColor(t.fg, t.footerBg);
-  canvas.setCursor(8, H - 13);
-  canvas.print(hint);
+  uiFontBody();
+  if(canvas.textWidth(hint)>W-16)uiFontClassic();
+  canvas.setTextColor(t.fg,t.footerBg);
+  canvas.setCursor(8,H-(canvas.fontHeight()>11?18:13));
+  canvas.print(uiFitFontText(String(hint),W-16));
+  uiFontClassic();
 }
 static int clampI(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -459,8 +463,12 @@ void uiTelemetryDraw() {
   auto row = [&](int y, const char* label, const String& value, uint16_t color) {
     const int drawY=y-scroll;
     if(drawY<37||drawY>H-28)return;
-    canvas.setTextColor(t.muted,t.bg);canvas.setCursor(10,drawY);canvas.print(label);
-    canvas.setTextColor(color,t.bg);canvas.setCursor(132,drawY);canvas.print(value);
+    uiFontBody();
+    canvas.setTextColor(t.muted,t.bg);canvas.setCursor(10,drawY);
+    canvas.print(uiFitFontText(String(label),W>H?118:112));
+    canvas.setTextColor(color,t.bg);canvas.setCursor(132,drawY);
+    canvas.print(uiFitFontText(value,W-139));
+    uiFontClassic();
   };
 
   const int8_t cpu = telemetryCpuPercent();

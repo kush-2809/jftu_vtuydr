@@ -536,8 +536,8 @@ String escapeJson(const String& value) {
   String out; out.reserve(value.length() + 8);
   for (size_t i = 0; i < value.length(); ++i) {
     unsigned char c = value[i];
-    if (c == '"') out += "\"";
-    else if (c == '\\') out += "\\";
+    if (c == '"') out += "\\\"";
+    else if (c == '\\') out += "\\\\";
     else if (c == '\n') out += "\\n";
     else if (c == '\r') out += "\\r";
     else if (c == '\t') out += "\\t";

@@ -426,7 +426,10 @@ void updateAutomaticPumpController() {
   // Autonomous low-level starts are separately gated by the selected mode.
   if (!managementAllowsAuto() && !alarmFillActive &&
       autoPumpState != AUTO_RETRY_WAIT) {
-    if (autoPumpState == AUTO_FILLING) stopAutomaticFilling("automatic mode disabled", false);
+    // A user's explicit Auto OFF decision cancels any paused LoRa fill.
+    // Otherwise a later reconnect could unexpectedly restart the pump.
+    if (autoPumpState == AUTO_FILLING || loraFillPaused)
+      stopAutomaticFilling("automatic mode disabled", false);
     autoPumpState = AUTO_IDLE;
     fillingConfirmed = false;
     return;

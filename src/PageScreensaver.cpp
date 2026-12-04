@@ -119,8 +119,8 @@ void topStatus(const Theme& t, const WeatherSnapshot& weather, const String& dat
   canvas.setTextSize(1);
   const String city = weather.city[0] ? String(weather.city) : String("SET CITY");
   fitted(9, 7, city, W > H ? 102 : 74, t.muted, t.bg);
-  const int dateX = W > H ? 122 : 81;
-  fitted(dateX, 7, date, W - 70 - dateX, t.muted, t.bg);
+  const int dateX = W > H ? 125 : 83;
+  fitted(dateX, 7, date, W - 77 - dateX, t.muted, t.bg);
   statusSignals(t);
 }
 void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date) {
@@ -137,22 +137,27 @@ void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date
   // The reference photo has weather on the left and a narrow forecast on
   // the right. The live tank takes the forecast's place.
   const int split = W * 56 / 100;
-  canvas.drawFastVLine(split, 139, H - 147, subdued);
-  if (weather.valid) weatherSymbol(34, 164, weather.weatherCode, ink, blue);
-  else weatherSymbol(34, 164, -1, ink, blue);
+  canvas.drawFastVLine(split, 140, H - 149, subdued);
 
-  canvas.setFont(&fonts::Font4);
-  canvas.setTextSize(1);
-  char temp[20];
-  if (weather.valid) snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
-  else snprintf(temp, sizeof(temp), "-- C");
-  fitted(68, 145, temp, split - 75, ink, bg);
+  // Spacious, unboxed weather composition: one strong temperature,
+  // hand-drawn condition icon, subdued description and small status.
   canvas.setFont(&fonts::Font2);
-  fitted(12, 195, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
-         String("WEATHER OFFLINE"), split - 20, subdued, bg);
-  fitted(12, 215, pumpRunning() ? "PUMP RUNNING" : "PUMP OFF",
-         split - 20, pumpRunning() ? blue : subdued, bg);
-
+  canvas.setTextSize(1);
+  label(13, 143, "OUTDOOR", subdued, bg);
+  weatherSymbol(34, 183, weather.valid ? weather.weatherCode : -1, ink, blue);
+  canvas.setFont(&fonts::Font4);
+  char temp[16];
+  if (weather.valid) snprintf(temp, sizeof(temp), "%.0f", weather.temperatureC);
+  else snprintf(temp, sizeof(temp), "--");
+  label(64, 159, temp, ink, bg);
+  // Separate degree mark and unit; avoids oversized/blocky 'C' in Font4.
+  const int degX = 64 + canvas.textWidth(temp) + 5;
+  canvas.drawCircle(degX, 164, 2, ink);
+  canvas.setFont(&fonts::Font2);
+  label(degX + 5, 162, "C", ink, bg);
+  fitted(13, 207, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
+         String("WEATHER OFFLINE"), split - 25, subdued, bg);
+  canvas.drawFastHLine(13, 226, split - 26, t.selBg);
   miniTank(split + 10, 145, 43, 76, ink, t.tankWater, bg);
   canvas.setFont(&fonts::Font4);
   char pct[16];
@@ -165,8 +170,10 @@ void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date
   if (tankValid()) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
                            waterVolumeLitres, tankCapacityLitres);
   else snprintf(volume, sizeof(volume), "SENSOR WAIT");
-  fitted(split + 10, 218, volume, W - split - 20,
+  fitted(split + 59, 206, volume, W - split - 64,
          tankValid() ? ink : subdued, bg);
+  fitted(split + 10, 225, pumpRunning() ? "PUMP RUNNING" : "PUMP OFF",
+         W - split - 20, pumpRunning() ? t.ok : subdued, bg);
 }
 void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date) {
   const uint16_t bg = t.bg, ink = t.fg;

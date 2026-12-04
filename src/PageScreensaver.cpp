@@ -6,129 +6,203 @@
 #include "DisplayEngine.h"
 #include "UiTypography.h"
 #include "PumpController.h"
+#include "WeatherService.h"
 #include <time.h>
 #include <math.h>
 
-// Drawn into the existing full-screen sprite. No extra frame buffer,
-// filesystem font, or network operation is required.
+// Clock-first information screensaver. Uses the existing TFT sprite and
+// the asynchronous, cached weather snapshot; no HTTP requests in draw().
 namespace {
-void printAt(int x,int y,const String& value,uint16_t color,uint16_t bg){
-  canvas.setTextColor(color,bg);
-  canvas.setCursor(x,y);
-  canvas.print(value);
+void label(int x, int y, const String& s, uint16_t fg, uint16_t bg) {
+  canvas.setTextColor(fg, bg);
+  canvas.setCursor(x, y);
+  canvas.print(s);
 }
-void drawMiniTank(int x,int y,int w,int h,const Theme& t){
-  canvas.fillRoundRect(x,y,w,h,12,t.muted);
-  canvas.fillRoundRect(x+3,y+3,w-6,h-6,10,t.tankEmpty);
-  const bool valid=remoteConnected&&sensorReadingValid&&waterLevelValid
-    &&isfinite(waterLevelPercent);
-  if(valid){
-    const int inset=7;
-    const int ih=h-2*inset;
-    const int pct=constrain((int)roundf(waterLevelPercent),0,100);
-    const int waterH=ih*pct/100;
-    if(waterH>0){
-      canvas.fillRect(x+inset,y+inset+ih-waterH,w-2*inset,waterH,t.tankWater);
-      canvas.drawFastHLine(x+inset,y+inset+ih-waterH,w-2*inset,t.accent);
+void fitted(int x, int y, String s, int width, uint16_t fg, uint16_t bg) {
+  label(x, y, uiFitFontText(s, width), fg, bg);
+}
+bool tankValid() {
+  return remoteConnected && sensorReadingValid && waterLevelValid &&
+         isfinite(waterLevelPercent);
+}
+bool pumpRunning() {
+  return manualPumpState || manualOverrideActive || autoPumpState == AUTO_FILLING;
+}
+void weatherSymbol(int x, int y, int code, uint16_t ink, uint16_t accent) {
+  const bool clear = code == 0;
+  const bool partial = code == 1 || code == 2;
+  const bool wet = (code >= 51 && code <= 67) ||
+                   (code >= 80 && code <= 82) || code >= 95;
+  const bool snow = (code >= 71 && code <= 77) ||
+                    (code >= 85 && code <= 86);
+  if (clear || partial) {
+    int sx = partial ? x - 5 : x;
+    int sy = partial ? y - 4 : y;
+    canvas.fillCircle(sx, sy, 7, accent);
+    for (int a = 0; a < 8; ++a) {
+      const float rad = (PI * a) / 4.0f;
+      canvas.drawLine(sx + (int)(9 * cosf(rad)), sy + (int)(9 * sinf(rad)),
+                      sx + (int)(13 * cosf(rad)), sy + (int)(13 * sinf(rad)), accent);
     }
   }
-  canvas.drawRoundRect(x,y,w,h,12,t.accent);
-  canvas.fillRoundRect(x+w/2-16,y-4,32,6,3,t.accent);
+  if (!clear) {
+    canvas.fillCircle(x - 5, y + 1, 7, ink);
+    canvas.fillCircle(x + 4, y - 3, 9, ink);
+    canvas.fillRoundRect(x - 14, y, 30, 10, 4, ink);
+  }
+  if (wet) {
+    for (int i = 0; i < 3; ++i)
+      canvas.drawLine(x - 9 + i * 9, y + 13, x - 12 + i * 9, y + 19, accent);
+  } else if (snow) {
+    for (int i = 0; i < 3; ++i)
+      canvas.fillCircle(x - 8 + i * 9, y + 16, 2, accent);
+  }
 }
+void miniTank(int x, int y, int w, int h, uint16_t ink,
+              uint16_t water, uint16_t background) {
+  const int top = y + 6;
+  const int innerX = x + 5, innerY = top + 5;
+  const int innerW = w - 10, innerH = h - 16;
+  canvas.fillRoundRect(x + w / 2 - 12, y, 24, 7, 2, ink);
+  canvas.drawRoundRect(x, top, w, h - 7, 7, ink);
+  if (tankValid()) {
+    const int pct = constrain((int)roundf(waterLevelPercent), 0, 100);
+    const int levelH = innerH * pct / 100;
+    if (levelH > 0) {
+      canvas.fillRect(innerX, innerY + innerH - levelH, innerW, levelH, water);
+      canvas.drawFastHLine(innerX, innerY + innerH - levelH, innerW, ink);
+    }
+  } else {
+    canvas.drawLine(x + 7, top + 8, x + w - 8, y + h - 7, ink);
+  }
 }
-
-void drawClockTankScreensaver(){
-  const Theme& t=themeGet();
-  const bool wide=W>H;
-  canvas.fillSprite(t.bg);
-  const int margin=wide?14:12;
-
-  // Top status. The clock time and temperature style borrow the user's
-  // seven-segment TFT clock reference without importing its GPIO code.
-  canvas.setFont(&fonts::Font2);
-  canvas.setTextSize(1);
-  printAt(margin,8,uiFitFontText(tankDisplayName(),W/2-margin-6),t.muted,t.bg);
-  time_t raw=time(nullptr);
-  struct tm local={};
-  if(timeIsValid())localtime_r(&raw,&local);
-  char date[32]="CLOCK SYNC WAIT";
-  if(timeIsValid())strftime(date,sizeof(date),"%a %d %b", &local);
-  const String dateText=uiFitFontText(String(date),W/2-margin-6);
-  const int dateWidth=canvas.textWidth(dateText);
-  printAt(W-margin-dateWidth,8,dateText,t.fg,t.bg);
-
-  const String clock=timeFormatHHMM();
+void clockText(int top, int bottom, uint16_t ink, uint16_t bg) {
+  const String clock = timeFormatHHMM();
+  // Use the built-in seven-segment Font7, enlarging only if it actually fits.
   canvas.setFont(&fonts::Font7);
   canvas.setTextSize(1);
-  if(canvas.textWidth(clock)>W-16)canvas.setFont(&fonts::Font4);
-  const int clockWidth=canvas.textWidth(clock);
-  const int clockX=(W-clockWidth)/2;
-  const int clockY=wide?33:46;
-  printAt(clockX<2?2:clockX,clockY,clock,timeIsValid()?t.fg:t.warn,t.bg);
-  canvas.setFont(&fonts::Font2);
-  canvas.setTextSize(1);
-
-  // Seconds progress line (animated in software, independent of sensor).
-  const int progressY=wide?102:122;
-  canvas.fillRoundRect(margin,progressY,W-2*margin,3,1,t.selBg);
-  if(timeIsValid()){
-    const int seconds=local.tm_sec;
-    canvas.fillRoundRect(margin,progressY,
-      (W-2*margin)*(seconds+1)/60,3,1,t.accent);
+  const int oneW = canvas.textWidth(clock);
+  const int oneH = canvas.fontHeight();
+  int scale = 1;
+  if (oneW * 2 <= W - 20 && oneH * 2 <= bottom - top) scale = 2;
+  canvas.setTextSize(scale);
+  if (canvas.textWidth(clock) > W - 12) {
+    canvas.setTextSize(1);
+    if (canvas.textWidth(clock) > W - 12) canvas.setFont(&fonts::Font4);
   }
-
-  const int panelY=wide?116:140;
-  const int panelH=wide?105:156;
-  canvas.fillRoundRect(margin,panelY,W-2*margin,panelH,10,t.panel);
-  canvas.drawRoundRect(margin,panelY,W-2*margin,panelH,10,t.selBg);
-
-  const int tankW=wide?61:87;
-  const int tankX=margin+12;
-  const int tankY=panelY+15;
-  drawMiniTank(tankX,tankY,tankW,panelH-28,t);
-
-  const int infoX=tankX+tankW+12;
+  const int x = (W - canvas.textWidth(clock)) / 2;
+  const int y = top + ((bottom - top) - canvas.fontHeight() * canvas.getTextSize()) / 2;
+  label(x < 1 ? 1 : x, y < top ? top : y, clock, ink, bg);
+  canvas.setTextSize(1);
+  canvas.setFont(&fonts::Font2);
+}
+void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date) {
+  const uint16_t bg = TFT_WHITE, ink = TFT_BLACK;
+  const uint16_t subdued = 0x7BEF;
+  const uint16_t blue = 0x3D5F;
+  canvas.fillSprite(bg);
   canvas.setFont(&fonts::Font2);
   canvas.setTextSize(1);
-  printAt(infoX,panelY+13,"LIVE TANK",t.muted,t.panel);
-  const bool valid=remoteConnected&&sensorReadingValid&&waterLevelValid
-     &&isfinite(waterLevelPercent);
-  char level[16];
-  if(valid)snprintf(level,sizeof(level),"%.0f%%",waterLevelPercent);
-  else snprintf(level,sizeof(level),"--%%");
+  const String city = weather.city[0] ? String(weather.city) : String("SET CITY");
+  fitted(9, 7, city + ", IN", W / 2 - 12, subdued, bg);
+  const String day = uiFitFontText(date, W / 2 - 12);
+  label(W - 9 - canvas.textWidth(day), 7, day, subdued, bg);
+
+  clockText(27, 125, ink, bg);
+  canvas.drawFastHLine(9, 127, W - 18, blue);
+  canvas.drawFastHLine(9, 129, W - 18, blue);
+
+  // The reference photo has weather on the left and a narrow forecast on
+  // the right. The live tank takes the forecast's place.
+  const int split = W * 59 / 100;
+  canvas.drawFastVLine(split, 139, H - 147, subdued);
+  if (weather.valid) weatherSymbol(34, 164, weather.weatherCode, ink, blue);
+  else weatherSymbol(34, 164, -1, ink, blue);
+
   canvas.setFont(&fonts::Font4);
   canvas.setTextSize(1);
-  printAt(infoX,panelY+(wide?32:42),level,valid?t.fg:t.warn,t.panel);
+  char temp[20];
+  if (weather.valid) snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
+  else snprintf(temp, sizeof(temp), "-- C");
+  fitted(68, 145, temp, split - 75, ink, bg);
   canvas.setFont(&fonts::Font2);
-  canvas.setTextSize(1);
-  char litres[40];
-  if(valid)snprintf(litres,sizeof(litres),"%.0f / %.0f L",waterVolumeLitres,tankCapacityLitres);
-  else snprintf(litres,sizeof(litres),"LoRa: awaiting data");
-  printAt(infoX,panelY+(wide?73:91),uiFitFontText(String(litres),W-infoX-margin-8),valid?t.muted:t.warn,t.panel);
-  const char* pump=manualPumpState?"PUMP ON":autoPumpState==AUTO_RETRY_WAIT
-    ?"RETRY WAIT":"PUMP OFF";
-  printAt(infoX,panelY+(wide?88:117),pump,manualPumpState?t.ok:t.muted,t.panel);
+  fitted(12, 195, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
+         String("WEATHER OFFLINE"), split - 20, subdued, bg);
+  fitted(12, 215, pumpRunning() ? "PUMP RUNNING" : "PUMP STANDBY",
+         split - 20, pumpRunning() ? blue : subdued, bg);
 
+  miniTank(split + 10, 145, 43, 76, ink, blue, bg);
+  canvas.setFont(&fonts::Font4);
+  char pct[16];
+  if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
+  else snprintf(pct, sizeof(pct), "--%%");
+  fitted(split + 59, 151, pct, W - split - 64, ink, bg);
   canvas.setFont(&fonts::Font2);
-  canvas.setTextSize(1);
-  const char* hint="TURN KNOB TO WAKE";
-  const int hintWidth=canvas.textWidth(hint);
-  printAt((W-hintWidth)/2,H-18,hint,t.accent,t.bg);
-  canvas.pushSprite(0,0);
+  fitted(split + 59, 184, "LIVE TANK", W - split - 64, subdued, bg);
+  char volume[36];
+  if (tankValid()) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
+                           waterVolumeLitres, tankCapacityLitres);
+  else snprintf(volume, sizeof(volume), "SENSOR WAIT");
+  fitted(split + 59, 207, volume, W - split - 64,
+         tankValid() ? ink : subdued, bg);
 }
-
-void drawDisplayWakeIndicator(){
-  if(!displayWakeNoticeActive()||!displayReady)return;
-  const Theme& t=themeGet();
-  const int w=W>H?181:174;
-  const int x=(W-w)/2;
-  const int y=H-45;
-  canvas.fillRoundRect(x,y,w,25,8,t.ok);
+void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date) {
+  const uint16_t bg = TFT_WHITE, ink = TFT_BLACK;
+  const uint16_t subdued = 0x7BEF, blue = 0x3D5F;
+  canvas.fillSprite(bg);
   canvas.setFont(&fonts::Font2);
   canvas.setTextSize(1);
-  const char* msg="DISPLAY AWAKE";
-  canvas.setTextColor(t.accentText,t.ok);
-  canvas.setCursor(x+(w-canvas.textWidth(msg))/2,y+5);
-  canvas.print(msg);
-  canvas.pushSprite(0,0);
+  fitted(10, 9, weather.city[0] ? String(weather.city) : String("SET CITY"),
+         W / 2 - 12, subdued, bg);
+  String d = uiFitFontText(date, W / 2 - 12);
+  label(W - 10 - canvas.textWidth(d), 9, d, subdued, bg);
+  clockText(37, 125, ink, bg);
+  canvas.drawFastHLine(10, 128, W - 20, blue);
+  canvas.drawFastHLine(10, 130, W - 20, blue);
+
+  weatherSymbol(34, 160, weather.valid ? weather.weatherCode : -1, ink, blue);
+  canvas.setFont(&fonts::Font4);
+  char temp[20];
+  if (weather.valid) snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
+  else snprintf(temp, sizeof(temp), "-- C");
+  label(66, 145, temp, ink, bg);
+  canvas.setFont(&fonts::Font2);
+  fitted(66, 177, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
+         String("WEATHER OFFLINE"), W - 75, subdued, bg);
+  canvas.drawFastHLine(10, 198, W - 20, subdued);
+
+  miniTank(17, 219, 61, 82, ink, blue, bg);
+  canvas.setFont(&fonts::Font4);
+  char pct[16];
+  if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
+  else snprintf(pct, sizeof(pct), "--%%");
+  fitted(91, 219, pct, W - 102, ink, bg);
+  canvas.setFont(&fonts::Font2);
+  fitted(91, 253, "LIVE TANK", W - 102, subdued, bg);
+  char volume[40];
+  if (tankValid()) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
+                           waterVolumeLitres, tankCapacityLitres);
+  else snprintf(volume, sizeof(volume), "SENSOR WAIT");
+  fitted(91, 273, volume, W - 102, ink, bg);
+  fitted(91, 295, pumpRunning() ? "PUMP RUNNING" : "PUMP OFF",
+         W - 102, pumpRunning() ? blue : subdued, bg);
+}
+} // namespace
+
+void drawClockTankScreensaver() {
+  if (!displayReady || W <= 0 || H <= 0) return;
+  const Theme& theme = themeGet();
+  const WeatherSnapshot weather = weatherServiceSnapshot();
+  String date = "TIME SYNC";
+  if (timeIsValid()) {
+    time_t now = time(nullptr);
+    struct tm localTime = {};
+    localtime_r(&now, &localTime);
+    char buf[32];
+    strftime(buf, sizeof(buf), "%a %d %b", &localTime);
+    date = String(buf);
+  }
+  if (W > H) drawWide(theme, weather, date);
+  else drawTall(theme, weather, date);
+  canvas.pushSprite(0, 0);
 }

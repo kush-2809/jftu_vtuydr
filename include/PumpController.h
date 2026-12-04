@@ -27,3 +27,8 @@ uint8_t pumpRetryManualMinute();
 void stopAutomaticFilling(const char* reason, bool scheduleRetry);
 void processBootResume();
 void updateAutomaticPumpController();
+
+// Temporary admin-only bench test; resets on reboot and expires automatically.
+void dryRunTestSetEnabled(bool enabled);
+bool dryRunTestActive();
+uint32_t dryRunTestRemainingSeconds();

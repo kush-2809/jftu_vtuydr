@@ -589,6 +589,32 @@ void handleAdminLogout() {
   server.sendHeader("Set-Cookie", "stsession=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
   sendMessage(200, "Logged out");
 }
+// Restricted testing control: never expose this as a public Settings action.
+void handleDryRunTestGet() {
+  if (!portalAuthCheck(server)) return;
+  const bool active = dryRunTestActive();
+  String json = "{\\\"active\\\":";
+  json += active ? "true" : "false";
+  json += ",\\\"remainingSeconds\\\":" + String(dryRunTestRemainingSeconds());
+  json += ",\\\"limitSeconds\\\":3600}";
+  server.send(200, "application/json", json);
+}
+void handleDryRunTestPost() {
+  if (!portalAuthCheck(server)) return;
+  if (!server.hasHeader("X-SmartTank-Action") ||
+      server.header("X-SmartTank-Action") != "1") {
+    sendMessage(403, "Missing local action header"); return;
+  }
+  if (!server.hasArg("enabled") ||
+      (server.arg("enabled") != "1" && server.arg("enabled") != "0")) {
+    sendMessage(400, "enabled must be 0 or 1"); return;
+  }
+  const bool enabled = server.arg("enabled") == "1";
+  dryRunTestSetEnabled(enabled);
+  sendMessage(200, enabled
+      ? "Dry-run rise detection bypassed for up to 60 minutes. Other interlocks remain active."
+      : "Dry-run water-rise detection restored.");
+}
 void handleWifiScanStart() {
   if (!localPortalActionAllowed()) return;
   if (WiFi.scanComplete() == WIFI_SCAN_RUNNING) {
@@ -798,6 +824,8 @@ void webPortalConfigure() {
   server.on("/api/admin/login", HTTP_POST, handleAdminLogin);
   server.on("/api/admin/change", HTTP_POST, handleAdminChange);
   server.on("/api/admin/logout", HTTP_POST, handleAdminLogout);
+  server.on("/api/admin/dry-run-test", HTTP_GET, handleDryRunTestGet);
+  server.on("/api/admin/dry-run-test", HTTP_POST, handleDryRunTestPost);
   server.on("/api/wifi/scan", HTTP_POST, handleWifiScanStart);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScanResult);
   server.on("/api/display", HTTP_GET, handleDisplayGet);

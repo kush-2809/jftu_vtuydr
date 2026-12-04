@@ -97,115 +97,112 @@ void clockText(int top, int bottom, uint16_t ink, uint16_t bg) {
   canvas.setTextSize(1);
   canvas.setFont(&fonts::Font2);
 }
-
-void linkIndicators(const Theme& t) {
-  // A shared, compact top-right status group in BOTH orientations:
-  // LoRa signal bars and Wi-Fi arcs, without L/W characters.
-  const int loraX = W - 65;
-  const int wifiX = W - 20;
+// Small signal-only icons at the upper-right corner in both orientations.
+void statusSignals(const Theme& t) {
+  const int bx = W - 58;
   if (loraInitialized && remoteConnected) {
-    const int level = getSignalLevel(lastRSSI);
-    drawSignalBars(loraX, 5, level, getSignalColor(level));
+    drawSignalBars(bx, 4, getSignalLevel(lastRSSI), getSignalColor(getSignalLevel(lastRSSI)));
   } else {
-    canvas.drawRoundRect(loraX + 2, 6, 18, 15, 3, t.muted);
-    canvas.drawLine(loraX + 3, 7, loraX + 18, 19, t.err);
-    canvas.drawLine(loraX + 18, 7, loraX + 3, 19, t.err);
+    canvas.drawLine(bx + 1, 7, bx + 16, 20, t.err);
+    canvas.drawLine(bx + 16, 7, bx + 1, 20, t.err);
   }
+  const int cx = W - 17;
   if (wifiManagerIsConnected()) {
-    drawWifiIcon(wifiX, 13, getSignalLevel(wifiManagerGetRSSI()));
+    drawWifiIcon(cx, 13, getSignalLevel(wifiManagerGetRSSI()));
   } else {
-    // Outline radio icon with an X when disconnected; no status letters.
-    drawWifiArc(wifiX, 13, 9, t.muted);
-    canvas.drawLine(wifiX - 6, 9, wifiX + 5, 19, t.err);
+    drawWifiArc(cx, 13, 9, t.muted);
+    canvas.drawLine(cx - 5, 8, cx + 5, 19, t.err);
   }
 }
-
-void topLine(const Theme& t, const WeatherSnapshot& weather, const String& date) {
+void topStatus(const Theme& t, const WeatherSnapshot& weather, const String& date) {
   canvas.setFont(&fonts::Font2);
   canvas.setTextSize(1);
-  String city = weather.city[0] ? String(weather.city) : String("SET CITY");
-  fitted(9, 7, city, W > H ? 104 : 82, t.muted, t.bg);
-  // Date is centred in the remaining space, never under signal indicators.
-  const int dateX = W > H ? 116 : 91;
-  fitted(dateX, 7, date, W - 78 - dateX, t.muted, t.bg);
-  linkIndicators(t);
+  const String city = weather.city[0] ? String(weather.city) : String("SET CITY");
+  fitted(9, 7, city, W > H ? 102 : 74, t.muted, t.bg);
+  const int dateX = W > H ? 122 : 81;
+  fitted(dateX, 7, date, W - 70 - dateX, t.muted, t.bg);
+  statusSignals(t);
 }
+void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date) {
+  const uint16_t bg = t.bg, ink = t.fg;
+  const uint16_t subdued = t.muted;
+  const uint16_t blue = t.accent;
+  canvas.fillSprite(bg);
+  topStatus(t, weather, date);
 
-String formattedTemp(const WeatherSnapshot& weather) {
-  if (!weather.valid) return "--";
-  char temp[18];
-  snprintf(temp, sizeof(temp), "%.0f", weather.temperatureC);
-  return String(temp);
-}
+  clockText(27, 125, ink, bg);
+  canvas.drawFastHLine(9, 127, W - 18, blue);
+  canvas.drawFastHLine(9, 129, W - 18, blue);
 
-void weatherBlock(const Theme& t, const WeatherSnapshot& weather,
-                  int x, int y, int w, int h) {
-  canvas.fillRoundRect(x, y, w, h, 9, t.panel);
-  // Small section heading, substantial condition icon, bold temperature.
-  canvas.setFont(&fonts::Font2);
-  canvas.setTextSize(1);
-  label(x + 10, y + 8, "WEATHER", t.muted, t.panel);
-  const int iconY = y + (h > 100 ? 51 : 40);
-  weatherSymbol(x + 34, iconY, weather.valid ? weather.weatherCode : -1,
-                t.fg, t.accent);
+  // The reference photo has weather on the left and a narrow forecast on
+  // the right. The live tank takes the forecast's place.
+  const int split = W * 56 / 100;
+  canvas.drawFastVLine(split, 139, H - 147, subdued);
+  if (weather.valid) weatherSymbol(34, 164, weather.weatherCode, ink, blue);
+  else weatherSymbol(34, 164, -1, ink, blue);
+
   canvas.setFont(&fonts::Font4);
   canvas.setTextSize(1);
-  const int tempX = x + 66;
-  fitted(tempX, iconY - 18, formattedTemp(weather), w - 92, t.fg, t.panel);
-  // Smaller degrees/C text saves space and avoids a giant low-res glyph.
+  char temp[20];
+  if (weather.valid) snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
+  else snprintf(temp, sizeof(temp), "-- C");
+  fitted(68, 145, temp, split - 75, ink, bg);
   canvas.setFont(&fonts::Font2);
-  label(x + w - 27, iconY - 8, "C", t.muted, t.panel);
-  fitted(x + 10, y + h - 24,
-         weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
-         String("NO WEATHER DATA"), w - 20, t.muted, t.panel);
-}
+  fitted(12, 195, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
+         String("WEATHER OFFLINE"), split - 20, subdued, bg);
+  fitted(12, 215, pumpRunning() ? "PUMP RUNNING" : "PUMP OFF",
+         split - 20, pumpRunning() ? blue : subdued, bg);
 
-void tankBlock(const Theme& t, int x, int y, int w, int h) {
-  canvas.fillRoundRect(x, y, w, h, 9, t.panel);
-  canvas.setFont(&fonts::Font2);
-  canvas.setTextSize(1);
-  label(x + 10, y + 8, "LIVE TANK", t.muted, t.panel);
-  const int tankH = h - 40;
-  const int tankW = w >= 145 ? 46 : 36;
-  miniTank(x + 11, y + 25, tankW, tankH, t.fg, t.tankWater, t.panel);
-  const int infoX = x + tankW + 18;
+  miniTank(split + 10, 145, 43, 76, ink, t.tankWater, bg);
+  canvas.setFont(&fonts::Font4);
   char pct[16];
   if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
   else snprintf(pct, sizeof(pct), "--%%");
-  canvas.setFont(&fonts::Font4);
-  canvas.setTextSize(1);
-  fitted(infoX, y + 34, pct, w - tankW - 24, t.fg, t.panel);
+  fitted(split + 59, 151, pct, W - split - 64, ink, bg);
   canvas.setFont(&fonts::Font2);
-  char volume[32];
-  if (tankValid()) snprintf(volume, sizeof(volume), "%.0f L", waterVolumeLitres);
-  else snprintf(volume, sizeof(volume), "NO DATA");
-  fitted(infoX, y + 66, volume, w - tankW - 24, t.muted, t.panel);
-  fitted(x + 10, y + h - 22,
-         !remoteConnected ? "LORA OFFLINE" :
-         pumpRunning() ? "PUMP RUNNING" : "PUMP OFF",
-         w - 20, !remoteConnected ? t.err :
-         pumpRunning() ? t.ok : t.muted, t.panel);
+  fitted(split + 59, 184, "TANK", W - split - 64, subdued, bg);
+  char volume[36];
+  if (tankValid()) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
+                           waterVolumeLitres, tankCapacityLitres);
+  else snprintf(volume, sizeof(volume), "SENSOR WAIT");
+  fitted(split + 10, 218, volume, W - split - 20,
+         tankValid() ? ink : subdued, bg);
 }
-
-void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date) {
-  canvas.fillSprite(t.bg);
-  topLine(t, weather, date);
-  clockText(29, 121, t.fg, t.bg);
-  canvas.drawFastHLine(9, 123, W - 18, t.accent);
-  const int gap = 8;
-  const int x = 9, y = 133, h = H - 142;
-  const int leftW = (W - 3 * 9 - gap) / 2;
-  weatherBlock(t, weather, x, y, leftW, h);
-  tankBlock(t, x + leftW + gap, y, W - 9 - (x + leftW + gap), h);
-}
-
 void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date) {
-  canvas.fillSprite(t.bg);
-  topLine(t, weather, date);
-  clockText(33, 115, t.fg, t.bg);
-  canvas.drawFastHLine(9, 119, W - 18, t.accent);
-  weatherBlock(t, weather, 9, 129, W - 18, 83);
-  tankBlock(t, 9, 220, W - 18, H - 229);
+  const uint16_t bg = t.bg, ink = t.fg;
+  const uint16_t subdued = t.muted, blue = t.accent;
+  canvas.fillSprite(bg);
+  topStatus(t, weather, date);
+  clockText(37, 125, ink, bg);
+  canvas.drawFastHLine(10, 128, W - 20, blue);
+  canvas.drawFastHLine(10, 130, W - 20, blue);
+
+  weatherSymbol(34, 160, weather.valid ? weather.weatherCode : -1, ink, blue);
+  canvas.setFont(&fonts::Font4);
+  char temp[20];
+  if (weather.valid) snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
+  else snprintf(temp, sizeof(temp), "-- C");
+  label(66, 145, temp, ink, bg);
+  canvas.setFont(&fonts::Font2);
+  fitted(66, 177, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
+         String("WEATHER OFFLINE"), W - 75, subdued, bg);
+  canvas.drawFastHLine(10, 198, W - 20, subdued);
+
+  miniTank(17, 219, 61, 82, ink, t.tankWater, bg);
+  canvas.setFont(&fonts::Font4);
+  char pct[16];
+  if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
+  else snprintf(pct, sizeof(pct), "--%%");
+  fitted(91, 219, pct, W - 102, ink, bg);
+  canvas.setFont(&fonts::Font2);
+  fitted(91, 253, "LIVE TANK", W - 102, subdued, bg);
+  char volume[40];
+  if (tankValid()) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
+                           waterVolumeLitres, tankCapacityLitres);
+  else snprintf(volume, sizeof(volume), "SENSOR WAIT");
+  fitted(91, 273, volume, W - 102, ink, bg);
+  fitted(91, 295, pumpRunning() ? "PUMP RUNNING" : "PUMP OFF",
+         W - 102, pumpRunning() ? blue : subdued, bg);
 }
 } // namespace
 

@@ -31,6 +31,19 @@ String hexEncode(const uint8_t* input, size_t n) {
 // PBKDF2-HMAC-SHA256 (RFC 8018). This produces identical verifier bytes
 // to the former mbedtls_pkcs5_pbkdf2_hmac call, preserving existing NVS PINs.
 // The Arduino PlatformIO toolchain does not provide mbedtls/pkcs5.h.
+bool hmacSha256(const mbedtls_md_info_t* md,
+                const unsigned char* key,size_t keyLen,
+                const unsigned char* data,size_t dataLen,
+                uint8_t out[32]) {
+  mbedtls_md_context_t ctx;
+  mbedtls_md_init(&ctx);
+  int rc=mbedtls_md_setup(&ctx,md,1);
+  if(rc==0)rc=mbedtls_md_hmac_starts(&ctx,key,keyLen);
+  if(rc==0)rc=mbedtls_md_hmac_update(&ctx,data,dataLen);
+  if(rc==0)rc=mbedtls_md_hmac_finish(&ctx,out);
+  mbedtls_md_free(&ctx);
+  return rc==0;
+}
 bool kdf(const String& password, uint8_t out[32]) {
   const mbedtls_md_info_t* md=mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
   if(!md)return false;
@@ -43,10 +56,10 @@ bool kdf(const String& password, uint8_t out[32]) {
   uint8_t u[32]={},next[32]={},derived[32]={};
   const unsigned char* key=(const unsigned char*)password.c_str();
   const size_t keyLen=password.length();
-  if(mbedtls_md_hmac(md,key,keyLen,saltBlock,sizeof(saltBlock),u)!=0)return false;
+  if(!hmacSha256(md,key,keyLen,saltBlock,sizeof(saltBlock),u))return false;
   memcpy(derived,u,32);
   for(unsigned int round=1;round<KDF_ROUNDS;round++){
-    if(mbedtls_md_hmac(md,key,keyLen,u,sizeof(u),next)!=0){
+    if(!hmacSha256(md,key,keyLen,u,sizeof(u),next)){
       memset(u,0,sizeof(u));memset(next,0,sizeof(next));
       memset(derived,0,sizeof(derived));return false;
     }

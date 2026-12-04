@@ -7,7 +7,6 @@
 #include "SmartTankState.h"
 #include "Buzzer.h"           // ← ADD THIS LINE
 #include "Telemetry.h"
-#include "AcMonitor.h"        // (from the last drop)
 #include "WiFiManager.h"
 #include "Management.h"
 #include "FeatureControl.h"
@@ -483,26 +482,7 @@ void uiTelemetryDraw() {
   row(151, "PSRAM total", psramTotal ? String(psramTotal) + " KB" : "Not detected", t.fg);
   row(169, "Uptime", String(uptime / 3600) + "h " + String((uptime / 60) % 60) + "m", t.fg);
 
-  const int dividerY=190-scroll,sectionY=201-scroll;
-  if(dividerY>=37&&dividerY<=H-28)canvas.drawFastHLine(8,dividerY,W-16,t.muted);
-  if(sectionY>=37&&sectionY<=H-28){
-    canvas.setTextColor(t.accent,t.bg);canvas.setCursor(10,sectionY);
-    canvas.print("ELECTRICAL MEASUREMENTS");
-  }
-  const bool acVoltageReady = isfinite(telemetryAcVoltage());
-  const bool acCurrentReady = isfinite(telemetryAcCurrent());
-  const bool espVoltageReady = isfinite(telemetryEspVoltage());
-  const bool espCurrentReady = isfinite(telemetryEspCurrent());
-  // Never show 0 V / 0 A when a sensor is disconnected or uncalibrated.
-  const char* voltageStatus = acMonitorStatusText(acMonitorVoltageStatus());
-  const char* currentStatus = acMonitorStatusText(acMonitorCurrentStatus());
-  row(220, "AC voltage", acVoltageReady ? String(telemetryAcVoltage(), 1) + " V" : String(voltageStatus), t.warn);
-  row(237, "AC current", acCurrentReady ? String(telemetryAcCurrent(), 3) + " A" : String(currentStatus), t.warn);
-  row(254, "ESP V / A", (espVoltageReady && espCurrentReady)
-       ? String(telemetryEspVoltage(), 2) + " V / " + String(telemetryEspCurrent(), 2) + " A"
-       : "Sensor not fitted", t.warn);
-
-  uiDrawScrollIndicator(262-(H-26));
+  uiDrawScrollIndicator(190-(H-26));
   pageFooter("ROTATE: SCROLL  HOLD: BACK");
   canvas.pushSprite(0, 0);
 }
@@ -510,5 +490,5 @@ void uiTelemetryDraw() {
 void uiTelemetryTick() {
   if(uiConsumeLongPress()){uiPop();return;}
   const int dir=uiConsumeRotation();uiConsumePress();
-  if(dir)uiScrollBy(dir,262-(H-26));
+  if(dir)uiScrollBy(dir,190-(H-26));
 }

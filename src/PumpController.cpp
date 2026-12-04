@@ -42,9 +42,36 @@ static time_t retryTargetEpoch = 0;
 static bool retryWarningWasActive = false;
 static unsigned long lastRetryWarningBeep = 0;
 static unsigned long resumeSensorValidSince = 0;
+static bool dryRunTestEnabled = false;
+static uint32_t dryRunTestStartedAt = 0;
+static constexpr uint32_t DRY_RUN_TEST_LIMIT_MS = 60UL * 60UL * 1000UL;
 // Volatile pause state: preserve active Auto/Alarm fill through a brief LoRa outage.
 static bool loraFillPaused = false;
 static unsigned long loraRestoredSince = 0;
+
+// Bypass ONLY water-rise detection. SSR interlock, LoRa/sensor checks,
+// OFF threshold, manual timeout and maximum Auto runtime remain enabled.
+bool dryRunTestActive() {
+  if (!dryRunTestEnabled) return false;
+  if ((uint32_t)(millis() - dryRunTestStartedAt) >= DRY_RUN_TEST_LIMIT_MS) {
+    dryRunTestEnabled = false;
+    Serial.println("[SAFETY] Dry-run test expired; water-rise protection restored");
+    return false;
+  }
+  return true;
+}
+uint32_t dryRunTestRemainingSeconds() {
+  if (!dryRunTestActive()) return 0;
+  const uint32_t left = DRY_RUN_TEST_LIMIT_MS -
+      (uint32_t)(millis() - dryRunTestStartedAt);
+  return (left + 999UL) / 1000UL;
+}
+void dryRunTestSetEnabled(bool enabled) {
+  dryRunTestEnabled = enabled;
+  dryRunTestStartedAt = millis();
+  Serial.printf("[SAFETY] Dry-run test bypass %s (max 60 minutes, RAM only)\\n",
+                enabled ? "ENABLED" : "DISABLED");
+}
 
 static time_t calculateNextRetryTarget() {
   if (!timeIsValid()) return 0;
@@ -382,6 +409,7 @@ void processBootResume() {
 }
 
 void updateAutomaticPumpController() {
+  dryRunTestActive(); // Automatic expiry even when the pump is idle.
   // If a pre-outage fill is pending, process the live LoRa pause path first.
   // Boot-resume retains its separate power-recovery handling.
   processBootResume();
@@ -410,7 +438,7 @@ void updateAutomaticPumpController() {
         waterLevelPercent >= manualStartLevel + MIN_CONFIRMED_RISE_PERCENT) {
       manualRiseConfirmed = true;
     }
-    if (!manualRiseConfirmed &&
+    if (!dryRunTestActive() && !manualRiseConfirmed &&
         millis() - manualOverrideStartedAt >= NO_RISE_TIMEOUT_MS) {
       stopManualOverride("no water rise during manual override");
       return;
@@ -512,7 +540,8 @@ void updateAutomaticPumpController() {
         fillingConfirmed = true;
         Serial.println("Water rise confirmed");
       }
-      if (!fillingConfirmed && now - pumpStartedAt >= NO_RISE_TIMEOUT_MS) {
+      if (!dryRunTestActive() && !fillingConfirmed &&
+          now - pumpStartedAt >= NO_RISE_TIMEOUT_MS) {
         stopAutomaticFilling("no water rise within 15 minutes", true);
       }
       break;

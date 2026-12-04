@@ -7,6 +7,7 @@
 #include "Management.h"
 #include "TankSettings.h"
 #include "DisplayOrientation.h"
+#include "UiTypography.h"
 #include <WiFi.h>
 
 static void drawSelectedRow(int x, int y, int w, int h) {
@@ -45,9 +46,11 @@ void uiMenuDraw(const char* title, int /*unused*/) {
   const String menuBrand = tankDisplayName();
   canvas.print(menuBrand.length() > 27 ? menuBrand.substring(0, 25) + ".." : menuBrand);
   canvas.print(" / MENU");
+  uiFontBody();
   canvas.setTextColor(t.fg, t.headerBg);
-  canvas.setCursor(18, 21);
-  canvas.print(title);
+  canvas.setCursor(18, 18);
+  canvas.print(uiFitFontText(String(title),W-36));
+  uiFontClassic();
 
   const int count = menuItemCount(page);
   const int selected = uiMenuIndex();
@@ -78,23 +81,20 @@ void uiMenuDraw(const char* title, int /*unused*/) {
     String item(menuItemAt(page, index).label);
     String state = menuItemState(page, index);
     if (locked) state = "LOCKED";
-    const int stateW = state.length() ? (int)state.length() * 6 + 12 : 0;
-    const int availableChars = (W - 38 - stateW) / 6;
-    if (availableChars >= 4 && (int)item.length() > availableChars)
-      item = item.substring(0, availableChars - 2) + "..";
-
-    canvas.setTextSize(1);
+    uiFontBody();
+    const int stateW=state.length() ? canvas.textWidth(state)+12 : 0;
+    item=uiFitFontText(item,W-44-stateW);
     canvas.setTextColor(active ? t.selFg : (locked ? t.muted : t.fg),
                         active ? t.selBg : t.panel);
-    canvas.setCursor(20, y + (h - 8) / 2);
+    canvas.setCursor(20,y+(h-16)/2);
     canvas.print(item);
-
-    if (state.length()) {
+    if(state.length()){
       canvas.setTextColor(active ? t.selFg : t.muted,
                           active ? t.selBg : t.panel);
-      canvas.setCursor(W - stateW - 12, y + (h - 8) / 2);
+      canvas.setCursor(W-stateW-12,y+(h-16)/2);
       canvas.print(state);
     }
+    uiFontClassic();
   }
 
   if (count > visible && visible > 0) {
@@ -153,8 +153,9 @@ void uiSystemInfoDraw() {
   const Theme& t=themeGet();
   canvas.fillSprite(t.bg);
   canvas.fillRect(0,0,W,36,t.headerBg);
-  canvas.setTextSize(2);canvas.setTextColor(t.accent,t.headerBg);
-  canvas.setCursor(8,10);canvas.print("SYSTEM INFO");
+  uiFontBody();canvas.setTextColor(t.accent,t.headerBg);
+  canvas.setCursor(8,9);canvas.print("SYSTEM INFO");
+  uiFontClassic();
   canvas.fillRect(0,36,W,2,t.accent);
   const uint64_t mac=ESP.getEfuseMac();
   char macStr[18],serialStr[13];
@@ -167,9 +168,11 @@ void uiSystemInfoDraw() {
   auto line=[&](const char* key,const String& value){
     const int yy=y-scroll;
     if(yy>=39&&yy<=H-30){
-      canvas.setTextSize(1);canvas.setTextColor(t.muted,t.bg);
-      canvas.setCursor(8,yy);canvas.print(key);
-      canvas.setTextColor(t.fg,t.bg);canvas.setCursor(93,yy);canvas.print(value);
+      uiFontBody();canvas.setTextColor(t.muted,t.bg);
+      canvas.setCursor(8,yy);canvas.print(uiFitFontText(String(key),80));
+      canvas.setTextColor(t.fg,t.bg);canvas.setCursor(93,yy);
+      canvas.print(uiFitFontText(value,W-101));
+      uiFontClassic();
     }y+=18;
   };
   line("Device",tankDisplayName());line("Firmware","v1.1.1");line("MAC",macStr);

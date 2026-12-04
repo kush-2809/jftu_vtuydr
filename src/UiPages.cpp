@@ -139,7 +139,7 @@ void uiAlarmSchedulerDraw() {
     int y = schedulerTop + i * schedulerStep;
     bool selected = i == schStep;
     if (selected) canvas.fillRoundRect(8, y - 3, W - 16, 31, 5, t.selBg);
-    canvas.setTextSize(1);
+    uiFontBody();
     canvas.setTextColor(selected ? t.selFg : t.muted, selected ? t.selBg : t.bg);
     canvas.setCursor(14, y + 5);
     canvas.print(labels[i]);
@@ -151,12 +151,12 @@ void uiAlarmSchedulerDraw() {
       case 3: snprintf(val, sizeof(val), "%s", w.enabled ? "ON" : "OFF"); break;
       case 4: snprintf(val, sizeof(val), "PRESS"); break;
     }
-    canvas.setTextSize(2);
+    uiFontBody();
     canvas.setTextColor(selected ? t.selFg : t.accent, selected ? t.selBg : t.bg);
     canvas.setCursor(154, y + 3);
     canvas.print(val);
   }
-  canvas.setTextSize(1);
+  uiFontClassic();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, W > H ? H - 36 : 257);
   canvas.print(W > H ? "Scheduled start; stop at OFF threshold." :
@@ -193,7 +193,7 @@ void uiAlarmSleepDraw() {
   const Theme& t = themeGet();
   SleepWindow& s = sleepWindow();
   pageHeader("SLEEP WINDOW");
-  canvas.setTextSize(1);
+  uiFontBody();
   const char* labels[] = {"Start hour","Start minute","End hour","End minute","Enabled","SAVE"};
   for (int i = 0; i < 6; i++) {
     int y = 42 + i * 28;
@@ -213,6 +213,7 @@ void uiAlarmSleepDraw() {
                         i == sleepStep ? t.selBg : t.bg);
     canvas.setCursor(160, y); canvas.print(val);
   }
+  uiFontClassic();
   pageFooter("ROTATE: EDIT  PRESS: NEXT  HOLD: BACK");
   canvas.pushSprite(0, 0);
 }
@@ -436,11 +437,11 @@ void uiDisplayNTPTick() {
 void uiDisplayNTPDraw() {
   const Theme& t = themeGet();
   pageHeader("NTP SERVER");
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 45); canvas.print("PRESET SERVER");
-  canvas.setTextSize(2); canvas.setTextColor(t.accent, t.bg);
+  uiFontBody(); canvas.setTextColor(t.accent, t.bg);
   canvas.setCursor(10, 65); canvas.print(ntpPresets[ntpPreset]);
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontClassic(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 110);
   canvas.printf("Active: %s", timeGetNtpServer().c_str());
   canvas.setCursor(10, 130);

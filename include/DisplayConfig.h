@@ -50,7 +50,9 @@ public:
       cfg.offset_rotation = 0;
 
       cfg.readable = false;
-      cfg.invert = true;
+      // The panel was showing dark UI palettes as light (and vice versa).
+      // Disable ST7789 hardware inversion; keep all theme indices unchanged.
+      cfg.invert = false;
       cfg.rgb_order = true;
       cfg.dlen_16bit = false;
       cfg.bus_shared = false;

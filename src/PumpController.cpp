@@ -69,7 +69,7 @@ uint32_t dryRunTestRemainingSeconds() {
 void dryRunTestSetEnabled(bool enabled) {
   dryRunTestEnabled = enabled;
   dryRunTestStartedAt = millis();
-  Serial.printf("[SAFETY] Dry-run test bypass %s (max 60 minutes, RAM only)\\n",
+  Serial.printf("[SAFETY] Dry-run test bypass %s (max 60 minutes, RAM only)\n",
                 enabled ? "ENABLED" : "DISABLED");
 }
 

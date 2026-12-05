@@ -637,10 +637,13 @@ async function refresh(){
     $("locationClock").textContent=d.clock;
     $("retryAlert").classList.toggle("hidden",!d.retryWarning);
     if(d.retryWarning){
-      $("retryCountdown").textContent=d.manualRetryTrial?"CHECKING WATER RISE":
+      $("retryCountdown").textContent=!d.manualRetryPending&&Number(d.retryFailures)===0?"MANUAL RUN STOPPED":
+        d.manualRetryTrial?"CHECKING WATER RISE":
         d.retryAwaitTime?"Awaiting retry time":
         d.autoState==="FILLING"?"RETRY RUNNING":d.autoState!=="RETRY WAIT"?"CHECK WATER SUPPLY":fmt(d.retrySeconds);
-      $("retryLabel").textContent=d.manualRetryPending?
+      $("retryLabel").textContent=!d.manualRetryPending&&Number(d.retryFailures)===0?
+        "No manual runtime remaining or pending manual retry cancelled":
+        d.manualRetryPending?
         "Manual retry "+(Number(d.retryFailures)<=3?d.retryFailures+"/3":"(recurring)")+
         " · "+Math.ceil(Number(d.manualRemainingSeconds)/60)+" min manual time saved":
         d.retryAwaitTime?"Three retries failed · set a retry time":

@@ -409,9 +409,13 @@ async function request(url,method,body){
 // Both tank graphics use the S3 measurement; invalid LoRa data never looks
 // like a live reading. No animation is used to invent a water level.
 let lastMeasuredLevel=null;
+let lastMeasuredVolume=null;
 function updateLiveTank(d){
  const healthy=Boolean(d.sensorConnected&&d.sensorValid&&d.levelValid&&Number.isFinite(Number(d.level)));
- if(healthy)lastMeasuredLevel=Math.max(0,Math.min(100,Number(d.level)));
+ if(healthy){
+  lastMeasuredLevel=Math.max(0,Math.min(100,Number(d.level)));
+  lastMeasuredVolume=Number(d.volume);
+ }
  const pct=lastMeasuredLevel;
  $("liveWater").style.setProperty("--fill",(pct===null?0:pct)+"%");
  $("overviewTank").classList.toggle("tank-unavailable",!healthy);
@@ -613,8 +617,13 @@ async function refresh(){
         configBrandSubtitle:d.brandSubtitle
       }))if(document.activeElement!==$(id))$(id).value=val||"";
     }
-    $("level").textContent=d.sensorConnected&&d.sensorValid&&d.levelValid?d.level.toFixed(1)+"%":"--%";
-    $("volume").textContent=d.sensorConnected&&d.sensorValid&&d.levelValid?d.volume.toFixed(0)+" / "+d.capacity.toFixed(0)+" L":"Level unavailable";
+    updateLiveTank(d);
+    const fresh=Boolean(d.sensorConnected&&d.sensorValid&&d.levelValid);
+    $("level").textContent=lastMeasuredLevel===null?"--%":
+       lastMeasuredLevel.toFixed(1)+"%"+(fresh?"":" (LAST)");
+    $("volume").textContent=lastMeasuredVolume===null?"Level unavailable":
+       lastMeasuredVolume.toFixed(0)+" / "+Number(d.capacity).toFixed(0)+" L"+
+       (fresh?"":" · last known");
     $("pump").textContent=d.pumpOn?"ON":"OFF";$("pumpmode").textContent=d.override?"Manual override":d.autoState;
     $("riseCounter").textContent=Number(d.noRiseSeconds)>0?"Water-rise check in "+fmt(d.noRiseSeconds):d.retryWarning?"Water supply alert active":"Rise detection standby";
     updateManualCountdown(d);
@@ -622,7 +631,6 @@ async function refresh(){
     $("distance").textContent=d.sensorValid?"Distance: "+d.distance.toFixed(1)+" cm":"Sensor data unavailable";
     $("auto").textContent=d.autoEnabled?"ENABLED":"DISABLED";
     $("thresholds").textContent="ON "+d.autoOn+"% · OFF "+d.autoOff+"%";
-    updateLiveTank(d);
     $("net").textContent=d.wifiConnected?"Home Wi-Fi connected":d.apActive?"Setup hotspot active":"Wi-Fi offline";
     $("wifiinfo").textContent="IP: "+d.ip+"  ·  Host: "+d.hostname;
     $("clock").textContent=d.clock;

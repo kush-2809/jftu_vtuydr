@@ -96,6 +96,7 @@ void handleStatus() {
   json += ",\"hostname\":\"" + host + "\"";
   json += ",\"retryWarning\":" + String(pumpRetryWarningActive() ? "true" : "false");
   json += ",\"retrySeconds\":" + String(pumpRetryRemainingSeconds());
+  json += ",\"retryAwaitTime\":" + String(pumpRetryAwaitingUserTime() ? "true" : "false");
   json += ",\"retryManual\":" + String(pumpRetryManualTimeEnabled() ? "true" : "false");
   json += ",\"retryHour\":" + String(pumpRetryManualHour());
   json += ",\"retryMinute\":" + String(pumpRetryManualMinute());

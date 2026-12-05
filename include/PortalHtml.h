@@ -395,14 +395,15 @@ async function request(url,method,body){
 let lastMeasuredLevel=null;
 function updateLiveTank(d){
  const healthy=Boolean(d.sensorConnected&&d.sensorValid&&d.levelValid&&Number.isFinite(Number(d.level)));
- const pct=healthy?Math.max(0,Math.min(100,Number(d.level))):null;
- lastMeasuredLevel=pct;
+ if(healthy)lastMeasuredLevel=Math.max(0,Math.min(100,Number(d.level)));
+ const pct=lastMeasuredLevel;
  $("liveWater").style.setProperty("--fill",(pct===null?0:pct)+"%");
- $("overviewTank").classList.toggle("tank-unavailable",pct===null);
- $("tankLinkState").textContent=pct===null?"Sensor offline · level unavailable":"Live LoRa measurement";
+ $("overviewTank").classList.toggle("tank-unavailable",!healthy);
+ $("tankLinkState").textContent=healthy?"Live LoRa measurement":
+   pct===null?"Sensor offline · level unavailable":"Sensor offline · LAST KNOWN level";
  $("tankCountText").textContent=(Number(d.tankCount)||1)+" connected tank(s) · "+Number(d.capacity).toLocaleString()+" L configured total";
  $("settingsWater").style.setProperty("--fill",(pct===null?0:pct)+"%");
- $("thresholdTank").classList.toggle("tank-unavailable",pct===null);
+ $("thresholdTank").classList.toggle("tank-unavailable",!healthy);
 }
 function clampThreshold(n,min,max){return Math.max(min,Math.min(max,Math.round(n*2)/2));}
 function thresholdValues(){

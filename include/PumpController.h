@@ -33,3 +33,10 @@ void updateAutomaticPumpController();
 void dryRunTestSetEnabled(bool enabled);
 bool dryRunTestActive();
 uint32_t dryRunTestRemainingSeconds();
+
+// Admin-configured persistent water-rise and retry policy (minutes).
+uint16_t pumpNoRiseMinutes();
+uint16_t pumpRetryDelayMinutes(uint8_t slot);
+bool pumpSaveSafetyPolicy(uint16_t noRise, uint16_t first, uint16_t second,
+                          uint16_t third, uint16_t later);
+uint32_t pumpNoRiseRemainingSeconds();

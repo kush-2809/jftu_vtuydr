@@ -113,6 +113,28 @@ void drawWeatherIcon(int x,int y,int code,const Theme& t) {
   if(cloudy && (code==45||code==48))
     canvas.drawFastHLine(x-8,y+11,17,t.muted);
 }
+// Draw a warning triangle in the same TFT sprite as the dashboard.
+void warningTriangle(int cx, int cy, int radius, uint16_t color) {
+  for (int offset=-1; offset<=1; ++offset) {
+    canvas.drawLine(cx+offset, cy-radius, cx-radius+offset, cy+radius, color);
+    canvas.drawLine(cx+offset, cy-radius, cx+radius+offset, cy+radius, color);
+    canvas.drawFastHLine(cx-radius, cy+radius+offset, radius*2+1, color);
+  }
+  canvas.fillRoundRect(cx-1, cy-radius/4, 3, radius/2+2, 1, color);
+  canvas.fillCircle(cx, cy+radius/2+1, 2, color);
+}
+String warningClock() {
+  if (pumpManualRetryTrialActive()) return "CHECKING FLOW";
+  if (autoPumpState == AUTO_FILLING) return "RETRY RUNNING";
+  if (autoPumpState != AUTO_RETRY_WAIT) return "CHECK SUPPLY";
+  const uint32_t sec=pumpRetryRemainingSeconds();
+  char buf[24];
+  snprintf(buf, sizeof(buf), "%02lu:%02lu:%02lu",
+           (unsigned long)(sec/3600UL),
+           (unsigned long)((sec/60UL)%60UL),
+           (unsigned long)(sec%60UL));
+  return String(buf);
+}
 const char* pumpLabel() {
   if (pumpManualRetryPending()) return pumpManualRetryTrialActive() ? "MANUAL TEST" : "MANUAL RETRY";
   if (manualOverrideActive) return "MANUAL RUN";
@@ -175,13 +197,19 @@ void drawPortrait(const Theme& t, const WeatherSnapshot& weather) {
   text(17, 53, "LOCAL TIME", 1, t.muted, t.panel);
   text(16, 65, timeFormatHHMM(), 2, t.accent, t.panel);
   canvas.drawFastVLine(109, 53, 28, t.selBg);
-  text(121, 52, shorten(String(weather.city[0] ? weather.city : "SET CITY"), 15),
-      1, t.muted, t.panel);
-  if (weather.valid) {
-    char temp[20]; snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
-    text(121, 66, temp, 2, t.fg, t.panel);
-    drawWeatherIcon(215, 64, weather.weatherCode, t);
-  } else text(121, 68, "WEATHER --", 1, t.warn, t.panel);
+  if (pumpRetryWarningActive()) {
+    warningTriangle(130, 66, 11, t.err);
+    text(147, 51, "NO WATER RISE", 1, t.err, t.panel);
+    text(147, 69, warningClock(), 1, t.fg, t.panel);
+  } else {
+    text(121, 52, shorten(String(weather.city[0] ? weather.city : "SET CITY"), 15),
+        1, t.muted, t.panel);
+    if (weather.valid) {
+      char temp[20]; snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
+      text(121, 66, temp, 2, t.fg, t.panel);
+      drawWeatherIcon(215, 64, weather.weatherCode, t);
+    } else text(121, 68, "WEATHER --", 1, t.warn, t.panel);
+  }
 
   card(8, 95, 224, 142, t);
   text(18, 104, "LIVE WATER LEVEL", 1, t.muted, t.panel);
@@ -234,15 +262,22 @@ void drawLandscape(const Theme& t, const WeatherSnapshot& weather) {
   text(263, 81, timeNtpSynced() ? "NTP" : "WAIT", 1, t.muted, t.panel);
 
   card(170, 114, 142, 66, t);
-  text(181, 123, shorten(String(weather.city[0] ? weather.city : "SET CITY"), 17),
-      1, t.muted, t.panel);
-  if (weather.valid) {
-    char temperature[20];
-    snprintf(temperature, sizeof(temperature), "%.0f C", weather.temperatureC);
-    text(181, 139, temperature, 2, t.fg, t.panel);
-    drawWeatherIcon(287, 142, weather.weatherCode, t);
-    text(181, 163, shorten(String(weatherConditionLabel(weather.weatherCode)), 13), 1, t.accent, t.panel);
-  } else text(181, 144, "WEATHER OFFLINE", 1, t.warn, t.panel);
+  if (pumpRetryWarningActive()) {
+    warningTriangle(197, 146, 18, t.err);
+    text(224, 125, "NO WATER", 1, t.err, t.panel);
+    text(224, 139, "RISE!", 1, t.err, t.panel);
+    text(224, 156, warningClock(), 1, t.fg, t.panel);
+  } else {
+    text(181, 123, shorten(String(weather.city[0] ? weather.city : "SET CITY"), 17),
+        1, t.muted, t.panel);
+    if (weather.valid) {
+      char temperature[20];
+      snprintf(temperature, sizeof(temperature), "%.0f C", weather.temperatureC);
+      text(181, 139, temperature, 2, t.fg, t.panel);
+      drawWeatherIcon(287, 142, weather.weatherCode, t);
+      text(181, 163, shorten(String(weatherConditionLabel(weather.weatherCode)), 13), 1, t.accent, t.panel);
+    } else text(181, 144, "WEATHER OFFLINE", 1, t.warn, t.panel);
+  }
 
   const bool warn = pumpRetryWarningActive();
   const uint16_t bg = warn ? t.err : t.panel;

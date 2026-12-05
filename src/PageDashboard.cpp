@@ -136,6 +136,7 @@ String manualCountdown() {
   return String(value);
 }
 String retryLabel(bool compact) {
+  if (autoPumpState == AUTO_FILLING) return "RETRY RUNNING";
   const uint32_t seconds = pumpRetryRemainingSeconds();
   char buf[48];
   if (pumpRetryAwaitingUserTime()) return "SET RETRY TIME";

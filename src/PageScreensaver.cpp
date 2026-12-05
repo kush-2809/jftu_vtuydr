@@ -151,7 +151,7 @@ void miniTank(int x, int y, int w, int h, uint16_t ink,
   const int innerW = w - 10, innerH = h - 16;
   canvas.fillRoundRect(x + w / 2 - 12, y, 24, 7, 2, ink);
   canvas.drawRoundRect(x, top, w, h - 7, 7, ink);
-  if (tankValid() || loraLastValidPacketNumber > 0) {
+  if (tankValid()) {
     const int pct = constrain((int)roundf(waterLevelPercent), 0, 100);
     const int levelH = innerH * pct / 100;
     if (levelH > 0) {
@@ -261,15 +261,15 @@ void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date
   miniTank(split + 10, 145, 43, 76, ink, t.tankWater, bg);
   canvas.setFont(&fonts::Font4);
   char pct[16];
-  if (tankValid() || loraLastValidPacketNumber > 0) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
+  if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
   else snprintf(pct, sizeof(pct), "--%%");
   fitted(split + 59, 151, pct, W - split - 64, ink, bg);
   canvas.setFont(&fonts::Font2);
   fitted(split + 59, 184, "TANK", W - split - 64, subdued, bg);
   char volume[36];
-  if (tankValid() || loraLastValidPacketNumber > 0) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
+  if (tankValid()) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
                            waterVolumeLitres, tankCapacityLitres);
-  else snprintf(volume, sizeof(volume), "SENSOR WAIT");
+  else snprintf(volume, sizeof(volume), "NO LIVE DATA");
   fitted(split + 59, 206, volume, W - split - 64,
          tankValid() ? ink : subdued, bg);
   fitted(split + 10, 225, pumpRunning() ? "PUMP RUNNING" : "PUMP OFF",
@@ -315,13 +315,13 @@ void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date
   miniTank(17, 219, 61, 82, ink, t.tankWater, bg);
   canvas.setFont(&fonts::Font4);
   char pct[16];
-  if (tankValid() || loraLastValidPacketNumber > 0) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
+  if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
   else snprintf(pct, sizeof(pct), "--%%");
   fitted(91, 219, pct, W - 102, ink, bg);
   canvas.setFont(&fonts::Font2);
   fitted(91, 253, "LIVE TANK", W - 102, subdued, bg);
   char volume[40];
-  if (tankValid() || loraLastValidPacketNumber > 0) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
+  if (tankValid()) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
                            waterVolumeLitres, tankCapacityLitres);
   else snprintf(volume, sizeof(volume), "SENSOR WAIT");
   fitted(91, 273, volume, W - 102, ink, bg);

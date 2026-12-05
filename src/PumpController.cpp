@@ -574,9 +574,8 @@ void updateAutomaticPumpController() {
         break;
       }
       if (!managementAllowsAuto() && !alarmFillActive) {
-        // An explicit mode change cancels retry, not an automatic timer.
-        clearRetryRuntime();
-        autoPumpState = AUTO_IDLE;
+        // Suspend retry while Auto is disabled, but keep the water-supply
+        // warning latched until water rise is confirmed or alert reset.
         break;
       }
       if (failedAttempts <= RETRY_INTERVAL_COUNT) {

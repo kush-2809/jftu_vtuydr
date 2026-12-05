@@ -90,12 +90,18 @@ void receiveSensorData() {
       return;
     }
     distanceCm = newDistance;
-    loraLastPacketKind = 1;
-    loraLastValidDistanceCm = newDistance;
-    loraLastValidMillis = lastPacketMillis;
-    loraLastValidPacketNumber = packetsReceived;
     sensorReadingValid = true;
     calculateWaterLevel(distanceCm);
+    if (!waterLevelValid) {
+      ++sensorErrors; // Measurement out of calibrated tank/sensor range.
+      loraLastPacketKind = 2;
+      sensorReadingValid = false;
+    } else {
+      loraLastPacketKind = 1;
+      loraLastValidDistanceCm = newDistance;
+      loraLastValidMillis = lastPacketMillis;
+      loraLastValidPacketNumber = packetsReceived;
+    }
     return;
   }
   invalidPackets++;
@@ -111,7 +117,7 @@ void updateConnectionStatus() {
     if (linkWasOnline) {
       ++loraDisconnectCount;
       linkWasOnline = false;
-      Serial.printf("[LoRa] Timeout; disconnect count %lu\\n", (unsigned long)loraDisconnectCount);
+      Serial.printf("[LoRa] Timeout; disconnect count %lu\n", (unsigned long)loraDisconnectCount);
     }
     sensorReadingValid = false; waterLevelValid = false;
   }

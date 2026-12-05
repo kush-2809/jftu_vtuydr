@@ -155,6 +155,14 @@ String retryLabel(bool compact) {
         (unsigned long)(seconds / 60), (unsigned long)(seconds % 60));
   return String(buf);
 }
+String noRiseCountdown() {
+  const uint32_t sec = pumpNoRiseRemainingSeconds();
+  if (!sec) return "PUMP ACTIVE";
+  char buf[28];
+  snprintf(buf, sizeof(buf), "RISE CHECK %02lu:%02lu",
+           (unsigned long)(sec / 60), (unsigned long)(sec % 60));
+  return String(buf);
+}
 void footer(const Theme& t) {
   canvas.fillRect(0, H - 20, W, 20, t.footerBg);
   canvas.drawFastHLine(0, H - 20, W, t.selBg);
@@ -201,7 +209,7 @@ void drawPortrait(const Theme& t, const WeatherSnapshot& weather) {
       warn ? TFT_WHITE : pumpTint(t), bg);
   text(17, 287, warn ? shorten(retryLabel(false), 33) :
       (manualOverrideActive ? manualCountdown() :
-       (fillingNow() ? "PUMP ACTIVE" : "PUMP STANDBY")), 1,
+       (fillingNow() ? noRiseCountdown() : String("PUMP STANDBY"))), 1,
       warn ? TFT_WHITE : t.muted, bg);
 }
 void drawLandscape(const Theme& t, const WeatherSnapshot& weather) {

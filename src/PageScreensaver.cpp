@@ -132,9 +132,12 @@ void shortageWeatherArea(const Theme& t, int cx, int cy,
   canvas.setFont(&fonts::Font2);
   canvas.setTextSize(1);
   fitted(textX, titleY, "NO WATER RISE", textWidth, t.err, t.bg);
-  canvas.setFont(&fonts::Font4);
+  const String countdown=shortageCountdown();
+  canvas.setFont(&fonts::Font2);
+  canvas.setTextSize(2);
+  if (canvas.textWidth(countdown) > textWidth) canvas.setTextSize(1);
+  fitted(textX, timerY, countdown, textWidth, t.fg, t.bg);
   canvas.setTextSize(1);
-  fitted(textX, timerY, shortageCountdown(), textWidth, t.fg, t.bg);
   canvas.setFont(&fonts::Font2);
   fitted(textX, detailY, autoPumpState == AUTO_RETRY_WAIT ?
          "UNTIL NEXT RETRY" :
@@ -286,8 +289,12 @@ void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date
     canvas.setFont(&fonts::Font2);
     canvas.setTextSize(1);
     fitted(70, 141, "NO WATER RISE", W-80, t.err, bg);
-    canvas.setFont(&fonts::Font4);
-    fitted(70, 160, shortageCountdown(), W-80, ink, bg);
+    const String countdown=shortageCountdown();
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextSize(2);
+    if (canvas.textWidth(countdown)>W-80) canvas.setTextSize(1);
+    fitted(70, 159, countdown, W-80, ink, bg);
+    canvas.setTextSize(1);
     canvas.setFont(&fonts::Font2);
     fitted(70, 187, autoPumpState == AUTO_RETRY_WAIT ?
            "NEXT RETRY COUNTDOWN" : "CHECK WATER SUPPLY",
@@ -308,13 +315,13 @@ void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date
   miniTank(17, 219, 61, 82, ink, t.tankWater, bg);
   canvas.setFont(&fonts::Font4);
   char pct[16];
-  if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
+  if (tankValid() || loraLastValidPacketNumber > 0) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
   else snprintf(pct, sizeof(pct), "--%%");
   fitted(91, 219, pct, W - 102, ink, bg);
   canvas.setFont(&fonts::Font2);
   fitted(91, 253, "LIVE TANK", W - 102, subdued, bg);
   char volume[40];
-  if (tankValid()) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
+  if (tankValid() || loraLastValidPacketNumber > 0) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
                            waterVolumeLitres, tankCapacityLitres);
   else snprintf(volume, sizeof(volume), "SENSOR WAIT");
   fitted(91, 273, volume, W - 102, ink, bg);

@@ -22,6 +22,7 @@
 #include "Management.h"
 #include "FeatureControl.h"
 #include "WeatherService.h"
+#include "SecureLoRaProvision.h"
 
 // All globals are in StateDefinitions.cpp
 // All pages are in Page*.cpp / UiDrawHelpers.cpp / UiPages.cpp
@@ -105,6 +106,7 @@ void setup() {
   buzzerBeep(80, buzzerVolume());
   initializeEncoder();
   initializeDisplay();
+  securePairInit(); // USB-provisioned per-installation key, before LoRa begins.
   initializeLoRa();
   timeServiceInit();
   schedulerInit();
@@ -128,6 +130,7 @@ void loop() {
     uiGoRoot();
   }
   updateEncoder();
+  securePairTick();
   handleManualPumpTouch();
 
   if (loraInitialized) receiveSensorData();

@@ -104,6 +104,14 @@ void displayEngineTick(){
     showAwake(now);
   }
   previouslyAlerted=alarm;
+  if (alarm && inSleepWindow()) {
+    // Keep the shortage warning and tank visible at a conservative 40%
+    // backlight during scheduled sleep; never turn the warning screen black.
+    if (sleepBacklightOff) showAwake(now);
+    if (currentBrightness != BRIGHTNESS_FLOOR)
+      applyBrightness(BRIGHTNESS_FLOOR);
+    return;
+  }
   if((uint32_t)(now-lastTickMs)<250)return;
   lastTickMs=now;
 

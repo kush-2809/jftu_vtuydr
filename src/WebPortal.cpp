@@ -378,6 +378,12 @@ void handleSystemAction() {
     packetsReceived=0;
     sensorErrors=0;
     invalidPackets=0;
+    loraDisconnectCount=0;
+    loraReconnectCount=0;
+    loraLastValidPacketNumber=0;
+    loraLastValidDistanceCm=0;
+    loraLastPacketKind=0;
+    loraLastValidMillis=0;
     lastPacketMillis=0;
     lastRSSI=0;
     lastSNR=0;

@@ -348,6 +348,22 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <small>Log collection stops when this tab is hidden or Configuration is closed. Reopening starts a new browser timeline; no historical events are retrievable.</small>
 </div>
 <div class="panel" style="margin-bottom:14px">
+<div class="eyebrow">ADMIN ONLY · PUMP SAFETY</div>
+<h2>Water-rise detection and retry policy</h2>
+<p class="muted">Configure how long the controller waits for a measurable water-level rise. Retry 1, 2 and 3 are timed after each failed attempt. Subsequent failures repeat at the fallback interval unless the separately configured wall-clock retry schedule takes precedence. Valid sensor readings, the OFF threshold, LoRa interlock and maximum runtime still apply.</p>
+<form id="pumpPolicyForm">
+<div class="row">
+<div><label for="policyNoRise">No-rise detection (minutes, 1–60)</label><input id="policyNoRise" type="number" min="1" max="60" step="1" required></div>
+<div><label for="policyFirst">Retry 1 delay (minutes)</label><input id="policyFirst" type="number" min="1" max="1440" step="1" required></div>
+<div><label for="policySecond">Retry 2 delay (minutes)</label><input id="policySecond" type="number" min="1" max="1440" step="1" required></div>
+<div><label for="policyThird">Retry 3 delay (minutes)</label><input id="policyThird" type="number" min="1" max="1440" step="1" required></div>
+<div><label for="policyLater">Following retries (minutes)</label><input id="policyLater" type="number" min="1" max="1440" step="1" required></div>
+</div>
+<div class="actions"><button type="submit">Save safety &amp; retry policy</button><button type="button" id="policyReload" class="alt">Reload saved values</button></div>
+<div id="pumpPolicyMsg" class="message" role="status"></div>
+<small>Default 15 / 15 / 30 / 60 / 90 minutes. New timing applies to future fill attempts or retry deadlines; existing countdowns are not restarted when saving.</small>
+</form></div>
+<div class="panel" style="margin-bottom:14px">
 <h2>Temporary SSR load test</h2>
 <p class="muted">For supervised bench testing with a 100 W lamp only. Bypasses the 15-minute water-rise (dry-run) detection for up to 60 minutes. This does not force the SSR on or bypass sensor/LoRa checks, the tank OFF threshold, or the maximum pump runtime. Automatically resets after 60 minutes or on ESP32 restart.</p>
 <div class="help" id="dryRunTestStatus">Dry-run protection: checking...</div>
@@ -381,7 +397,7 @@ let loc={city:"",country:"",lat:0,lon:0,tz:"",offset:330}, weatherUpdated=0;
 async function request(url,method,body){
   const opts={method:method||"GET",cache:"no-store",credentials:"same-origin",headers:{}};
   if(body){opts.headers["Content-Type"]="application/x-www-form-urlencoded";opts.body=new URLSearchParams(body);}
-  if(url==="/api/admin/dry-run-test" && method==="POST")opts.headers["X-SmartTank-Action"]="1";
+  if(["/api/admin/dry-run-test","/api/admin/pump-policy"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
   if(url==="/api/operating-settings" && method==="POST")opts.headers["X-SmartTank-Settings"]="1";
   if(["/api/pump/start","/api/pump/stop","/api/auto"].includes(url) && method==="POST")opts.headers["X-SmartTank-Control"]="1";
   if(["/api/display","/api/network-config","/api/wifi/scan","/save","/api/location","/api/system/retry","/api/system/action","/api/system/mode","/api/scheduler"].includes(url) && method==="POST")opts.headers["X-SmartTank-Action"]="1";
@@ -499,7 +515,7 @@ function showPage(id){
  if(id==="network")loadNetwork().catch(()=>{});
  if(id==="location")loadLocation().catch(()=>{});
  if(id==="system")loadSystemInfo();
- if(id==="configuration"){loadDryRunTest();pollRadioDiagnostics();}
+ if(id==="configuration"){loadDryRunTest();loadPumpPolicy();pollRadioDiagnostics();}
  else {radioPrevious=null;}
 }
 async function switchPage(id){
@@ -618,7 +634,7 @@ async function refresh(){
         d.retryManual&&Number(d.retryFailures)>=4?
           "User-scheduled retry at "+String(d.retryHour).padStart(2,"0")+":"+String(d.retryMinute).padStart(2,"0"):
           Number(d.retryFailures)<=3?"Automatic retry "+d.retryFailures+"/3":
-          "Retry running · monitoring water rise";
+          "Configured recurring retry";
     }
     if(!tankDirty) {
       for(const [id,val] of Object.entries({
@@ -929,6 +945,35 @@ $("radioClearLocal").onclick=()=>{
  radioLogLine("Browser timeline cleared; controller counters unchanged.");
 };
 setInterval(pollRadioDiagnostics,1000);
+let pumpPolicyDirty=false;
+async function loadPumpPolicy(force=false){
+ if(!adminActive || (pumpPolicyDirty&&!force))return;
+ try{
+  const p=await request("/api/admin/pump-policy");
+  for(const [key,id] of [["noRise","policyNoRise"],["first","policyFirst"],
+    ["second","policySecond"],["third","policyThird"],["later","policyLater"]])
+    $(id).value=String(p[key]);
+  pumpPolicyDirty=false;
+  $("pumpPolicyMsg").textContent="Saved safety policy loaded from ESP32.";
+ }catch(err){$("pumpPolicyMsg").textContent="Cannot load safety policy: "+err.message;}
+}
+$("pumpPolicyForm").addEventListener("input",()=>pumpPolicyDirty=true);
+$("policyReload").onclick=()=>loadPumpPolicy(true);
+$("pumpPolicyForm").onsubmit=async e=>{
+ e.preventDefault();if(adminRequired())return;
+ const ids=["policyNoRise","policyFirst","policySecond","policyThird","policyLater"];
+ const values=ids.map(id=>Number($(id).value));
+ if(values.some((n,i)=>!Number.isInteger(n)||n<1||n>(i===0?60:1440))){
+  $("pumpPolicyMsg").textContent="Use valid whole minutes; no-rise 1–60, retry delays 1–1440.";return;
+ }
+ try{
+  $("pumpPolicyMsg").textContent=await request("/api/admin/pump-policy","POST",{
+   noRise:String(values[0]),first:String(values[1]),second:String(values[2]),
+   third:String(values[3]),later:String(values[4])
+  });
+  pumpPolicyDirty=false;
+ }catch(err){$("pumpPolicyMsg").textContent="Save failed: "+err.message;}
+};
 async function loadDryRunTest(){
  if(!adminActive)return;
  try{

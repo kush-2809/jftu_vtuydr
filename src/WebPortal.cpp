@@ -95,6 +95,7 @@ void handleStatus() {
   if (host.endsWith(".local")) host.remove(host.length() - 6);
   json += ",\"hostname\":\"" + host + "\"";
   json += ",\"retryWarning\":" + String(pumpRetryWarningActive() ? "true" : "false");
+  json += ",\"retryFailures\":" + String(pumpFailedAttemptCount());
   json += ",\"retrySeconds\":" + String(pumpRetryRemainingSeconds());
   json += ",\"noRiseSeconds\":" + String(pumpNoRiseRemainingSeconds());
   json += ",\"retryAwaitTime\":" + String(pumpRetryAwaitingUserTime() ? "true" : "false");

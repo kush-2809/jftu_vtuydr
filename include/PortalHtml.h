@@ -637,9 +637,13 @@ async function refresh(){
     $("locationClock").textContent=d.clock;
     $("retryAlert").classList.toggle("hidden",!d.retryWarning);
     if(d.retryWarning){
-      $("retryCountdown").textContent=d.retryAwaitTime?"Awaiting retry time":
+      $("retryCountdown").textContent=d.manualRetryTrial?"CHECKING WATER RISE":
+        d.retryAwaitTime?"Awaiting retry time":
         d.autoState==="FILLING"?"RETRY RUNNING":d.autoState!=="RETRY WAIT"?"CHECK WATER SUPPLY":fmt(d.retrySeconds);
-      $("retryLabel").textContent=d.retryAwaitTime?"Three retries failed · set a retry time":
+      $("retryLabel").textContent=d.manualRetryPending?
+        "Manual retry "+(Number(d.retryFailures)<=3?d.retryFailures+"/3":"(recurring)")+
+        " · "+Math.ceil(Number(d.manualRemainingSeconds)/60)+" min manual time saved":
+        d.retryAwaitTime?"Three retries failed · set a retry time":
         d.retryManual&&Number(d.retryFailures)>=4?
           "User-scheduled retry at "+String(d.retryHour).padStart(2,"0")+":"+String(d.retryMinute).padStart(2,"0"):
           Number(d.retryFailures)<=3?"Automatic retry "+d.retryFailures+"/3":
@@ -825,35 +829,45 @@ $("factoryReset").onclick=async()=>{
  catch(err){$("factoryMessage").textContent="Factory reset failed: "+err.message;}
 };
 
-let manualCountdownSnapshot={active:false,remaining:0,at:0};
+let manualCountdownSnapshot={active:false,paused:false,trial:false,remaining:0,at:0};
 function manualTimerFormat(sec){
  sec=Math.max(0,Math.ceil(sec));
  return String(Math.floor(sec/60)).padStart(2,"0")+":"+String(sec%60).padStart(2,"0");
 }
 function updateManualCountdown(d){
  const active=Boolean(d.override&&d.pumpOn);
+ const retry=Boolean(d.manualRetryPending);
+ const trial=Boolean(d.manualRetryTrial);
  manualCountdownSnapshot={
-  active,remaining:active?Number(d.manualRemainingSeconds)||0:0,
+  active:active&&!retry,paused:retry,trial,
+  remaining:Number(d.manualRemainingSeconds)||0,
   at:performance.now()
  };
- $("pumpStart").disabled=active;
- $("pumpStop").disabled=!active;
- $("manualTimerLabel").textContent=active?"MANUAL PUMP · RUNNING":"MANUAL PUMP · STANDBY";
- $("manualTimerHelp").textContent=active?
-   "Controller safety stops may end the run before the timer reaches zero.":
+ $("pumpStart").disabled=active||retry;
+ $("pumpStop").disabled=!(active||retry);
+ $("manualTimerLabel").textContent=retry?
+   trial?"MANUAL · CHECKING WATER RISE":"MANUAL · PAUSED FOR RETRY":
+   active?"MANUAL PUMP · RUNNING":"MANUAL PUMP · STANDBY";
+ $("manualTimerHelp").textContent=retry?
+   "Manual runtime is paused until water rise is confirmed. Stop cancels retries.":
+   active?"Controller safety stops may end the run before the timer reaches zero.":
    "Configured duration: "+d.overrideMinutes+" min";
  const reasons=[];
  if(!d.manualAllowed)reasons.push("Select Auto + manual or All functions in TFT Management > Operating Mode");
  if(!d.ssrEnabled)reasons.push("SSR output disabled in Configuration");
  if(!d.sensorConnected||!d.sensorValid||!d.levelValid)reasons.push("LoRa sensor not ready");
  if(d.levelValid&&d.level>=d.autoOff)reasons.push("Tank has reached OFF threshold");
- $("manualStartHint").textContent=active?"Manual run in progress":reasons.join(" · ");
+ $("manualStartHint").textContent=retry?"Manual dry-run retry pending · "+(trial?"trial running":"pump off"):
+   active?"Manual run in progress":reasons.join(" · ");
  paintManualCountdown();
 }
 function paintManualCountdown(){
  const d=manualCountdownSnapshot;
- const remaining=d.active?Math.max(0,d.remaining-Math.floor((performance.now()-d.at)/1000)):0;
- $("manualCountdown").textContent=d.active?manualTimerFormat(remaining):"--:--";
+ const remaining=d.active?
+   Math.max(0,d.remaining-Math.floor((performance.now()-d.at)/1000)):
+   d.remaining;
+ $("manualCountdown").textContent=(d.active||d.paused)?
+   manualTimerFormat(remaining):"--:--";
 }
 setInterval(paintManualCountdown,250);
 async function controllerAction(path,body){

@@ -96,6 +96,7 @@ void handleStatus() {
   json += ",\"hostname\":\"" + host + "\"";
   json += ",\"retryWarning\":" + String(pumpRetryWarningActive() ? "true" : "false");
   json += ",\"retrySeconds\":" + String(pumpRetryRemainingSeconds());
+  json += ",\"noRiseSeconds\":" + String(pumpNoRiseRemainingSeconds());
   json += ",\"retryAwaitTime\":" + String(pumpRetryAwaitingUserTime() ? "true" : "false");
   json += ",\"retryManual\":" + String(pumpRetryManualTimeEnabled() ? "true" : "false");
   json += ",\"retryHour\":" + String(pumpRetryManualHour());
@@ -623,6 +624,47 @@ void handleAdminLogout() {
   sendMessage(200, "Logged out");
 }
 // Restricted testing control: never expose this as a public Settings action.
+void handleAdminPumpPolicyGet() {
+  if (!portalAuthCheck(server)) return;
+  String json = "{";
+  json += "\"noRise\":" + String(pumpNoRiseMinutes());
+  json += ",\"first\":" + String(pumpRetryDelayMinutes(0));
+  json += ",\"second\":" + String(pumpRetryDelayMinutes(1));
+  json += ",\"third\":" + String(pumpRetryDelayMinutes(2));
+  json += ",\"later\":" + String(pumpRetryDelayMinutes(3));
+  json += "}";
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+void handleAdminPumpPolicySave() {
+  if (!portalAuthCheck(server)) return;
+  if (!server.hasHeader("X-SmartTank-Action") ||
+      server.header("X-SmartTank-Action") != "1") {
+    sendMessage(403, "Missing local action header"); return;
+  }
+  const char* names[] = {"noRise", "first", "second", "third", "later"};
+  uint16_t values[5];
+  for (int i=0; i<5; ++i) {
+    if (!server.hasArg(names[i])) { sendMessage(400, "Missing policy field"); return; }
+    const String field=server.arg(names[i]);
+    if (field.isEmpty() || field.length()>4) {
+      sendMessage(400, "Invalid safety minutes"); return;
+    }
+    for (unsigned j=0; j<field.length(); ++j) {
+      if (field[j]<'0' || field[j]>'9') {
+        sendMessage(400, "Minutes must be whole numbers"); return;
+      }
+    }
+    const unsigned long v = strtoul(field.c_str(), nullptr, 10);
+    const unsigned long maximum = i==0 ? 60UL : 1440UL;
+    if (v<1 || v>maximum) { sendMessage(400, "Minutes outside allowed range"); return; }
+    values[i] = (uint16_t)v;
+  }
+  if (!pumpSaveSafetyPolicy(values[0],values[1],values[2],values[3],values[4])) {
+    sendMessage(500, "Unable to save safety policy to flash"); return;
+  }
+  sendMessage(200, "Safety policy saved. Active fill/retry deadlines remain unchanged.");
+}
 void handleDryRunTestGet() {
   if (!portalAuthCheck(server)) return;
   const bool active = dryRunTestActive();
@@ -861,6 +903,8 @@ void webPortalConfigure() {
   server.on("/api/admin/change", HTTP_POST, handleAdminChange);
   server.on("/api/admin/logout", HTTP_POST, handleAdminLogout);
   server.on("/api/admin/dry-run-test", HTTP_GET, handleDryRunTestGet);
+  server.on("/api/admin/pump-policy", HTTP_GET, handleAdminPumpPolicyGet);
+  server.on("/api/admin/pump-policy", HTTP_POST, handleAdminPumpPolicySave);
   server.on("/api/admin/radio-diagnostics", HTTP_GET, handleAdminRadioDiagnostics);
   server.on("/api/admin/dry-run-test", HTTP_POST, handleDryRunTestPost);
   server.on("/api/wifi/scan", HTTP_POST, handleWifiScanStart);

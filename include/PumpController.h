@@ -40,3 +40,8 @@ uint16_t pumpRetryDelayMinutes(uint8_t slot);
 bool pumpSaveSafetyPolicy(uint16_t noRise, uint16_t first, uint16_t second,
                           uint16_t third, uint16_t later);
 uint32_t pumpNoRiseRemainingSeconds();
+
+// Paused manual session awaiting water-supply retry, or testing for flow.
+bool pumpManualRetryPending();
+bool pumpManualRetryTrialActive();
+void cancelManualRetry(const char* reason);

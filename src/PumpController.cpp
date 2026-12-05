@@ -495,6 +495,12 @@ void updateAutomaticPumpController() {
     if (!manualRiseConfirmed &&
         waterLevelPercent >= manualStartLevel + MIN_CONFIRMED_RISE_PERCENT) {
       manualRiseConfirmed = true;
+      if (waterSupplyAlarmLatched) {
+        // Clear the alarm only after a confirmed level rise, not merely
+        // because the controller has attempted to run the pump.
+        clearRetryRuntime();
+        Serial.println("Water supply restored during manual override");
+      }
     }
     if (!dryRunTestActive() && !manualRiseConfirmed &&
         millis() - manualOverrideStartedAt >= noRiseTimeoutMs()) {
@@ -593,7 +599,7 @@ void updateAutomaticPumpController() {
         break;
       }
       if (now - pumpStartedAt >= MAX_PUMP_RUNTIME_MS) {
-        stopAutomaticFilling("maximum runtime exceeded", true);
+        stopAutomaticFilling("maximum runtime exceeded", !fillingConfirmed);
         break;
       }
       if (!fillingConfirmed &&

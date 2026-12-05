@@ -45,7 +45,7 @@ void drawWaterTank(int x, int y, int w, int h, const Theme& t) {
   canvas.fillRoundRect(x + 3, top + 3, w - 6, bottom - top - 5, 9, t.tankEmpty);
   canvas.drawRoundRect(x, top, w, bottom - top + 1, 12, t.selBg);
 
-  if (sensorOnline()) {
+  if (sensorOnline() || loraLastValidPacketNumber > 0) {
     const float pct = constrain(waterLevelPercent, 0.0f, 100.0f);
     const int fill = (int)(innerH * pct / 100.0f);
     if (fill > 0) {
@@ -138,7 +138,8 @@ String manualCountdown() {
 String retryLabel(bool compact) {
   const uint32_t seconds = pumpRetryRemainingSeconds();
   char buf[48];
-  if (pumpRetryManualTimeEnabled()) {
+  if (pumpRetryAwaitingUserTime()) return "SET RETRY TIME";
+  if (pumpRetryManualTimeEnabled() && pumpFailedAttemptCount() >= 4) {
     if (compact)
       snprintf(buf, sizeof(buf), "NEXT %02u:%02u %02lu:%02lu",
           pumpRetryManualHour(), pumpRetryManualMinute(),
@@ -185,7 +186,8 @@ void drawPortrait(const Theme& t, const WeatherSnapshot& weather) {
     text(108, 148, "--%", 3, t.warn, t.panel);
     text(111, 186, "SENSOR WAIT", 1, t.warn, t.panel);
   }
-  text(111, 207, remoteConnected ? "LoRa CONNECTED" : "LoRa DISCONNECTED",
+  text(111, 207, remoteConnected ? "LoRa CONNECTED" :
+       (loraLastValidPacketNumber ? "LAST KNOWN LEVEL" : "LoRa DISCONNECTED"),
       1, remoteConnected ? t.ok : t.err, t.panel);
 
   const bool warn = pumpRetryWarningActive();
@@ -210,7 +212,8 @@ void drawLandscape(const Theme& t, const WeatherSnapshot& weather) {
     char litres[20]; snprintf(litres, sizeof(litres), "%.0f L", waterVolumeLitres);
     text(94, 112, litres, 1, t.muted, t.panel);
   } else text(94, 86, "--%", 2, t.warn, t.panel);
-  text(94, 145, remoteConnected ? "LoRa OK" : "LoRa X", 1,
+  text(94, 145, remoteConnected ? "LoRa OK" :
+       (loraLastValidPacketNumber ? "STALE" : "LoRa X"), 1,
       remoteConnected ? t.ok : t.err, t.panel);
 
   card(170, 46, 142, 61, t);

@@ -137,6 +137,7 @@ String manualCountdown() {
 }
 String retryLabel(bool compact) {
   if (autoPumpState == AUTO_FILLING) return "RETRY RUNNING";
+  if (autoPumpState != AUTO_RETRY_WAIT) return "CHECK WATER SUPPLY";
   const uint32_t seconds = pumpRetryRemainingSeconds();
   char buf[48];
   if (pumpRetryAwaitingUserTime()) return "SET RETRY TIME";

@@ -33,6 +33,14 @@ static bool manualRiseConfirmed = false;
 static Preferences retryPrefs;
 static bool manualRetryEnabled = false;
 static bool manualRetryAttemptActive = false;
+// A manual run retains its remaining requested runtime during dry-run retries.
+// A retry is only a flow-proving trial; the saved runtime resumes on confirmed rise.
+static bool manualRetryPending = false;
+static bool manualRetryTrial = false;
+static uint32_t manualRemainingMs = 0;
+static uint32_t manualRunBudgetMs = 0;
+static uint32_t manualTrialStartedAt = 0;
+static float manualTrialStartLevel = 0.0f;
 static uint8_t manualRetryHour = 18;
 static uint8_t manualRetryMinute = 0;
 static time_t manualRetryTarget = 0;
@@ -228,12 +236,29 @@ void initializeManualPump() {
 // MANUAL OVERRIDE
 // ==========================================
 uint32_t manualOverrideRemainingSeconds() {
+  if (manualRetryPending) {
+    // Paused while waiting, and held during the flow-proving retry attempt.
+    return (manualRemainingMs + 999UL) / 1000UL;
+  }
   if (!manualOverrideActive || !manualPumpState) return 0;
-  const uint32_t durationMs = (uint32_t)manualOverrideMinutes * 60000UL;
   const uint32_t elapsedMs = (uint32_t)(millis() - manualOverrideStartedAt);
-  if (elapsedMs >= durationMs) return 0;
-  // Round upward so the visible countdown never shows 00:00 while running.
-  return (durationMs - elapsedMs + 999UL) / 1000UL;
+  if (elapsedMs >= manualRunBudgetMs) return 0;
+  return (manualRunBudgetMs - elapsedMs + 999UL) / 1000UL;
+}
+bool pumpManualRetryPending() { return manualRetryPending; }
+bool pumpManualRetryTrialActive() { return manualRetryPending && manualRetryTrial; }
+void cancelManualRetry(const char* reason) {
+  if (!manualRetryPending) return;
+  manualRetryPending = false;
+  manualRetryTrial = false;
+  manualRemainingMs = 0;
+  manualOverrideActive = false;
+  drivePumpOutput(false);
+  setOverridePendingOn(false);
+  clearRetryRuntime();
+  autoPumpState = AUTO_IDLE;
+  Serial.printf("Manual dry-run retries cancelled: %s\n",
+                reason ? reason : "user request");
 }
 void startManualOverride() {
   if (!managementAllowsManual()) return;
@@ -245,6 +270,10 @@ void startManualOverride() {
   if (!featureSsrEnabled()) return;
 
   manualOverrideActive = true;
+  manualRunBudgetMs = (uint32_t)manualOverrideMinutes * 60000UL;
+  manualRemainingMs = 0;
+  manualRetryPending = false;
+  manualRetryTrial = false;
   manualOverrideStartedAt = millis();
   activeManualRiseTimeoutMs = noRiseTimeoutMs();
   manualStartLevel = waterLevelPercent;
@@ -256,6 +285,10 @@ void startManualOverride() {
 }
 
 void stopManualOverride(const char* reason) {
+  if (manualRetryPending) {
+    cancelManualRetry(reason);
+    return;
+  }
   if (!manualOverrideActive) return;
   manualOverrideActive = false;
   drivePumpOutput(false);
@@ -275,7 +308,8 @@ void handleManualPumpTouch() {
       reading != stableTouchState) {
     stableTouchState = reading;
     if (stableTouchState == HIGH) {
-      if (manualOverrideActive) stopManualOverride("user touch cancel");
+      if (manualOverrideActive || manualRetryPending)
+        stopManualOverride("user touch cancel");
       else startManualOverride();
     }
   }
@@ -350,6 +384,44 @@ void pumpRetryClearManualTime() {
   retryPrefs.putBool("timeEn", false);
   retryPrefs.end();
   persistRetryRuntime();
+}
+
+// Manual retry reuses the same configured delay sequence but never changes
+// the session into an autonomous Auto fill. No pending manual operation is
+// restored after reboot (the motor must not unexpectedly restart).
+static void scheduleManualDryRunRetry() {
+  manualRemainingMs = manualOverrideRemainingSeconds();
+  manualOverrideActive = false;
+  manualRetryPending = true;
+  manualRetryTrial = false;
+  drivePumpOutput(false);
+  setOverridePendingOn(false);
+  waterSupplyAlarmLatched = true;
+  if (failedAttempts < 250) ++failedAttempts;
+  const unsigned long interval = getRetryInterval();
+  retryAt = millis() + interval;
+  retryTargetEpoch = timeIsValid()
+      ? nowLocal() + (time_t)(interval / 1000UL) : 0;
+  autoPumpState = AUTO_RETRY_WAIT;
+  // Persist the warning/counters but not the manual restart authorization.
+  persistRetryRuntime();
+  Serial.printf("Manual no-rise: %lu sec remaining; retry stage %u in %lu min\n",
+     (unsigned long)((manualRemainingMs + 999UL) / 1000UL),
+     failedAttempts, interval / 60000UL);
+}
+static void startManualRetryTrial() {
+  if (!manualRetryPending || manualRetryTrial || !sensorIsAvailable() ||
+      !managementAllowsManual() || !featureSsrEnabled() ||
+      waterLevelPercent >= pumpAutoOffLevel || manualRemainingMs == 0) return;
+  manualRetryTrial = true;
+  manualOverrideActive = true;
+  manualRiseConfirmed = false;
+  manualTrialStartedAt = millis();
+  manualTrialStartLevel = waterLevelPercent;
+  activeManualRiseTimeoutMs = noRiseTimeoutMs();
+  drivePumpOutput(true);
+  setOverridePendingOn(true);
+  Serial.println("Manual dry-run flow-proving retry started");
 }
 
 // ==========================================
@@ -489,6 +561,31 @@ void updateAutomaticPumpController() {
     return;
   }
 
+  if (manualRetryPending && !manualRetryTrial) {
+    // The physical output stays OFF during the entire cooldown.
+    if (!managementAllowsManual() || !featureSsrEnabled()) {
+      cancelManualRetry("manual mode or SSR disabled");
+      return;
+    }
+    if (!sensorIsAvailable()) return; // Do not restart without fresh telemetry.
+    if (waterLevelPercent >= pumpAutoOffLevel) {
+      cancelManualRetry("tank reached OFF threshold");
+      return;
+    }
+    const unsigned long now = millis();
+    bool due = (long)(now - retryAt) >= 0;
+    if (failedAttempts >= 4 && manualRetryEnabled) {
+      if (!timeIsValid()) return;
+      if (manualRetryTarget == 0) manualRetryTarget = calculateNextRetryTarget();
+      due = manualRetryTarget != 0 && nowLocal() >= manualRetryTarget;
+      if (due) manualRetryTarget = calculateNextRetryTarget();
+    } else if (retryTargetEpoch > 0 && timeIsValid()) {
+      due = nowLocal() >= retryTargetEpoch;
+    }
+    if (due) startManualRetryTrial();
+    return;
+  }
+
   if (manualOverrideActive) {
     if (!sensorIsAvailable()) {
       stopManualOverride("sensor lost during override");
@@ -498,8 +595,22 @@ void updateAutomaticPumpController() {
       stopManualOverride("full threshold reached during manual override");
       return;
     }
+    if (manualRetryTrial &&
+        waterLevelPercent >= manualTrialStartLevel + MIN_CONFIRMED_RISE_PERCENT) {
+      // Resume exactly the unspent manual run; retry trial time is excluded.
+      manualRetryPending = false;
+      manualRetryTrial = false;
+      manualRunBudgetMs = manualRemainingMs;
+      manualRemainingMs = 0;
+      manualOverrideStartedAt = millis();
+      manualRiseConfirmed = true;
+      clearRetryRuntime();
+      autoPumpState = AUTO_IDLE;
+      Serial.println("Manual water rise verified; resumed remaining manual timer");
+    }
     if (!manualRiseConfirmed &&
-        waterLevelPercent >= manualStartLevel + MIN_CONFIRMED_RISE_PERCENT) {
+        waterLevelPercent >= manualStartLevel + MIN_CONFIRMED_RISE_PERCENT &&
+        !manualRetryPending) {
       manualRiseConfirmed = true;
       if (waterSupplyAlarmLatched) {
         // Clear the alarm only after a confirmed level rise, not merely
@@ -509,16 +620,15 @@ void updateAutomaticPumpController() {
       }
     }
     if (!dryRunTestActive() && !manualRiseConfirmed &&
-        millis() - manualOverrideStartedAt >= activeManualRiseTimeoutMs) {
-      stopManualOverride("no water rise during manual override");
-      waterSupplyAlarmLatched = true;
-      persistRetryRuntime();
-      Serial.println("Water-supply warning latched after manual no-rise stop");
+        (uint32_t)(millis() - (manualRetryTrial ? manualTrialStartedAt
+                                              : manualOverrideStartedAt))
+           >= activeManualRiseTimeoutMs) {
+      scheduleManualDryRunRetry();
       return;
     }
-    if (millis() - manualOverrideStartedAt >=
-        (unsigned long)manualOverrideMinutes * 60UL * 1000UL) {
-      stopManualOverride("timeout reached");
+    if (!manualRetryTrial &&
+        (uint32_t)(millis() - manualOverrideStartedAt) >= manualRunBudgetMs) {
+      stopManualOverride("manual requested runtime completed");
     }
     return;
   }

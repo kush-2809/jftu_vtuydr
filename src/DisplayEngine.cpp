@@ -2,6 +2,7 @@
 #include "Scheduler.h"
 #include "UiState.h"
 #include "SmartTankState.h"
+#include "PumpController.h"
 #include <Preferences.h>
 #include <Arduino.h>
 
@@ -15,6 +16,7 @@ uint32_t lastActivity=0,lastTickMs=0;
 uint8_t currentBrightness=100;
 bool dimmed=false,sleepBacklightOff=false;
 bool saverActive=false,sleepWindowAwake=false;
+bool previouslyAlerted=false;
 constexpr uint8_t BRIGHTNESS_FLOOR=40;
 
 // Only the TFT/backlight goes into standby. Wi-Fi, LoRa, scheduled filling,
@@ -95,6 +97,13 @@ bool displayHandleWakeInput(){
 
 void displayEngineTick(){
   const uint32_t now=millis();
+  const bool alarm=pumpRetryWarningActive();
+  if (alarm && !previouslyAlerted) {
+    // An actual dry-run stop is an important event. Show the full TFT
+    // dashboard immediately, without waiting for a rotary action.
+    showAwake(now);
+  }
+  previouslyAlerted=alarm;
   if((uint32_t)(now-lastTickMs)<250)return;
   lastTickMs=now;
 

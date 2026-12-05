@@ -2,140 +2,180 @@
 #include <SPI.h>
 #include <LoRa.h>
 #include <math.h>
-#include <stdlib.h>
 #include "SmartTankState.h"
 #include "TankSettings.h"
 #include "FeatureControl.h"
+#include "SecureLoRaCrypto.h"
+#include "SecureLoRaProvision.h"
 
-#define LORA_SCK  14
+// ESP32-S3 LoRa pinout is unchanged.
+#define LORA_SCK 14
 #define LORA_MISO 13
 #define LORA_MOSI 15
-#define LORA_CS   16
-#define LORA_RST  17
+#define LORA_CS 16
+#define LORA_RST 17
 #define LORA_DIO0 18
 #define LORA_FREQUENCY 433E6
-// #define REMOTE_TIMEOUT 7000
 
 static SPIClass loraSPI(FSPI);
-uint32_t loraDisconnectCount = 0;
-uint32_t loraReconnectCount = 0;
-uint32_t loraLastValidPacketNumber = 0;
-float loraLastValidDistanceCm = 0.0f;
-uint8_t loraLastPacketKind = 0;
-uint32_t loraLastValidMillis = 0;
-static bool linkWasOnline = false;
-static bool linkHasEverBeenOnline = false;
+uint32_t loraDisconnectCount=0;
+uint32_t loraReconnectCount=0;
+uint32_t loraLastValidPacketNumber=0;
+float loraLastValidDistanceCm=0.0f;
+uint8_t loraLastPacketKind=0;
+uint32_t loraLastValidMillis=0;
+uint32_t loraAuthFailures=0;
+uint32_t loraReplayDrops=0;
+static bool linkWasOnline=false;
+static bool linkHasEverBeenOnline=false;
+static uint8_t challenge[SecureLoRa::CHALLENGE_SIZE]={};
+static uint8_t acceptedBootId[8]={};
+static bool sessionEstablished=false;
+static uint32_t lastSequence=0;
+static uint32_t challengeLastSent=0;
+static uint32_t keyRevisionSeen=0;
 
+static void resetSecureSession() {
+  SecureLoRa::randomBytes(challenge,sizeof(challenge));
+  memset(acceptedBootId,0,sizeof(acceptedBootId));
+  lastSequence=0;
+  sessionEstablished=false;
+  challengeLastSent=0;
+  lastPacketMillis=0;
+  remoteConnected=false;
+  sensorReadingValid=false;
+  waterLevelValid=false;
+}
+static void challengeRemote() {
+  if(!loraInitialized || !featureLoraEnabled() || !securePairReady() ||
+      sessionEstablished) return;
+  const uint32_t now=millis();
+  if(challengeLastSent && (uint32_t)(now-challengeLastSent)<3000UL) return;
+  challengeLastSent=now?now:1;
+  uint8_t frame[SecureLoRa::CHALLENGE_FRAME_SIZE];
+  if(!SecureLoRa::makeChallenge(securePairKey(),challenge,frame)) return;
+  if(LoRa.beginPacket()!=1) return;
+  LoRa.write(frame,sizeof(frame));
+  if(LoRa.endPacket()!=1)
+    Serial.println("[LoRa SEC] Session challenge transmission failed");
+}
 void initializeLoRa() {
-  if (!featureLoraEnabled()) {
-    loraInitialized = false;
-    remoteConnected = false;
-    sensorReadingValid = false;
-    waterLevelValid = false;
-    return;
+  if(!featureLoraEnabled()) {
+    loraInitialized=false;resetSecureSession();return;
   }
-  loraSPI.begin(LORA_SCK, LORA_MISO, LORA_MOSI, LORA_CS);
+  loraSPI.begin(LORA_SCK,LORA_MISO,LORA_MOSI,LORA_CS);
   LoRa.setSPI(loraSPI);
-  LoRa.setPins(LORA_CS, LORA_RST, LORA_DIO0);
-  if (!LoRa.begin(LORA_FREQUENCY)) {
-    Serial.println("ERROR: LoRa initialization failed!");
-    loraInitialized = false;
-    return;
+  LoRa.setPins(LORA_CS,LORA_RST,LORA_DIO0);
+  if(!LoRa.begin(LORA_FREQUENCY)) {
+    Serial.println("ERROR: LoRa initialization failed");
+    loraInitialized=false;resetSecureSession();return;
   }
   LoRa.setSpreadingFactor(7);
   LoRa.setSignalBandwidth(125E3);
   LoRa.setCodingRate4(5);
   LoRa.setSyncWord(0x12);
   LoRa.enableCrc();
-  loraInitialized = true;
-  Serial.println("LoRa initialized successfully");
+  loraInitialized=true;
+  keyRevisionSeen=securePairRevision();
+  resetSecureSession();
+  Serial.println("[LoRa SEC] Encrypted-only receiver ready; plaintext DIST packets rejected");
 }
-
 void receiveSensorData() {
-  if (!featureLoraEnabled() || !loraInitialized) return;
-  int packetSize = LoRa.parsePacket();
-  if (packetSize <= 0) return;
-
-  String payload = "";
-  while (LoRa.available()) payload += (char)LoRa.read();
-  payload.trim();
-
-  lastRSSI = LoRa.packetRssi();
-  lastSNR  = LoRa.packetSnr();
-  lastPacketMillis = millis();
-  if (!linkWasOnline) {
-    if (linkHasEverBeenOnline) ++loraReconnectCount;
-    linkHasEverBeenOnline = true;
-    linkWasOnline = true;
+  if(!featureLoraEnabled()||!loraInitialized) return;
+  if(keyRevisionSeen!=securePairRevision()) {
+    keyRevisionSeen=securePairRevision();
+    resetSecureSession();
+    linkWasOnline=false;
   }
-  remoteConnected = true;
-  packetsReceived++;
-  Serial.print("Received: "); Serial.println(payload);
-
-  if (payload == "DIST:ERR") {
-    loraLastPacketKind = 2;
-    sensorReadingValid = false;
-    waterLevelValid = false;
-    sensorErrors++;
+  challengeRemote();
+  const int packetSize=LoRa.parsePacket();
+  if(packetSize<=0) return;
+  uint8_t frame[SecureLoRa::DATA_FRAME_SIZE];
+  if(packetSize!=(int)sizeof(frame)) {
+    while(LoRa.available()) LoRa.read();
+    ++loraAuthFailures;
+    return; // Never count plaintext/untrusted packets as connected.
+  }
+  if(LoRa.readBytes((char*)frame,sizeof(frame))!=sizeof(frame)) {
+    ++loraAuthFailures;return;
+  }
+  if(!securePairReady()) {++loraAuthFailures;return;}
+  uint32_t seq=0;bool valid=false;int32_t tenthsCm=0;
+  if(!SecureLoRa::decrypt(securePairKey(),challenge,frame,seq,valid,tenthsCm)) {
+    ++loraAuthFailures;
     return;
   }
-  if (payload.startsWith("DIST:")) {
-    String value = payload.substring(5);
-    char* endPointer = nullptr;
-    float newDistance = strtof(value.c_str(), &endPointer);
-    if (endPointer == value.c_str() || *endPointer != '\0' ||
-        !isfinite(newDistance) || newDistance <= 0.0f) {
-      sensorReadingValid = false; waterLevelValid = false; invalidPackets++;
-      loraLastPacketKind = 3;
-      return;
+  // Lock the authenticated remote boot identity for this challenge.
+  // A different sender/reboot requires a fresh controller challenge,
+  // rather than letting an attacker replay an older boot's data.
+  if(sessionEstablished) {
+    if(memcmp(acceptedBootId,frame+4,sizeof(acceptedBootId))!=0 ||
+       seq<=lastSequence) {
+      ++loraReplayDrops;return;
     }
-    distanceCm = newDistance;
-    sensorReadingValid = true;
-    calculateWaterLevel(distanceCm);
-    if (!waterLevelValid) {
-      ++sensorErrors; // Measurement out of calibrated tank/sensor range.
-      loraLastPacketKind = 2;
-      sensorReadingValid = false;
-    } else {
-      loraLastPacketKind = 1;
-      loraLastValidDistanceCm = newDistance;
-      loraLastValidMillis = lastPacketMillis;
-      loraLastValidPacketNumber = packetsReceived;
-    }
+  } else {
+    memcpy(acceptedBootId,frame+4,sizeof(acceptedBootId));
+    sessionEstablished=true;
+  }
+  lastSequence=seq;
+  // This is the ONLY path allowed to change link freshness.
+  lastRSSI=LoRa.packetRssi();
+  lastSNR=LoRa.packetSnr();
+  lastPacketMillis=millis();
+  if(!linkWasOnline) {
+    if(linkHasEverBeenOnline) ++loraReconnectCount;
+    linkHasEverBeenOnline=true;linkWasOnline=true;
+  }
+  remoteConnected=true;
+  ++packetsReceived;
+  if(!valid) {
+    loraLastPacketKind=2;
+    sensorReadingValid=false;waterLevelValid=false;
+    ++sensorErrors;
     return;
   }
-  invalidPackets++;
-  loraLastPacketKind = 3;
-  sensorReadingValid = false;
-  waterLevelValid = false;
+  if(tenthsCm<=0 || tenthsCm>100000) {
+    ++invalidPackets;
+    loraLastPacketKind=3;
+    sensorReadingValid=false;waterLevelValid=false;
+    return;
+  }
+  distanceCm=(float)tenthsCm/10.0f;
+  sensorReadingValid=true;
+  calculateWaterLevel(distanceCm);
+  if(!waterLevelValid) {
+    ++sensorErrors;loraLastPacketKind=2;
+    sensorReadingValid=false;return;
+  }
+  loraLastPacketKind=1;
+  loraLastValidDistanceCm=distanceCm;
+  loraLastValidMillis=lastPacketMillis;
+  loraLastValidPacketNumber=packetsReceived;
 }
-
 void updateConnectionStatus() {
-  remoteConnected = featureLoraEnabled() && lastPacketMillis != 0 &&
-                    millis() - lastPacketMillis < REMOTE_TIMEOUT;
-  if (!remoteConnected) {
-    if (linkWasOnline) {
+  remoteConnected=featureLoraEnabled()&&securePairReady()&&
+      lastPacketMillis!=0 &&
+      (uint32_t)(millis()-lastPacketMillis)<REMOTE_TIMEOUT;
+  if(!remoteConnected) {
+    if(linkWasOnline) {
       ++loraDisconnectCount;
-      linkWasOnline = false;
-      Serial.printf("[LoRa] Timeout; disconnect count %lu\n", (unsigned long)loraDisconnectCount);
+      linkWasOnline=false;
+      Serial.printf("[LoRa SEC] Authenticated link timed out (%lu)\n",
+                    (unsigned long)loraDisconnectCount);
+      // A fresh random challenge makes previously captured packets unusable.
+      resetSecureSession();
     }
-    sensorReadingValid = false; waterLevelValid = false;
+    sensorReadingValid=false;waterLevelValid=false;
   }
 }
-
 void setLoraReceiverEnabled(bool enabled) {
   featureSetLoraEnabled(enabled);
-  if (!enabled) {
-    if (loraInitialized) LoRa.sleep();
-    loraInitialized = false;
-    remoteConnected = false;
-    lastPacketMillis = 0;
-    linkWasOnline = false;
-    linkHasEverBeenOnline = false;
-    sensorReadingValid = false;
-    waterLevelValid = false;
+  if(!enabled) {
+    if(loraInitialized) LoRa.sleep();
+    loraInitialized=false;
+    lastPacketMillis=0;linkWasOnline=false;
+    linkHasEverBeenOnline=false;
+    resetSecureSession();
     Serial.println("LoRa receiver disabled from admin configuration");
-    return;
-  }
-  initializeLoRa();
+  }else initializeLoRa();
 }

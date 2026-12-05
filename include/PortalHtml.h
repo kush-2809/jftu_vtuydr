@@ -610,8 +610,15 @@ async function refresh(){
     $("clock").textContent=d.clock;
     $("locationClock").textContent=d.clock;
     $("retryAlert").classList.toggle("hidden",!d.retryWarning);
-    if(d.retryWarning){$("retryCountdown").textContent=fmt(d.retrySeconds);
-      $("retryLabel").textContent=d.retryManual?"User-scheduled retry at "+String(d.retryHour).padStart(2,"0")+":"+String(d.retryMinute).padStart(2,"0"):"Next automatic retry";}
+    if(d.retryWarning){
+      $("retryCountdown").textContent=d.retryAwaitTime?"Awaiting retry time":
+        d.autoState==="FILLING"?"RETRY RUNNING":fmt(d.retrySeconds);
+      $("retryLabel").textContent=d.retryAwaitTime?"Three retries failed · set a retry time":
+        d.retryManual&&Number(d.retryFailures)>=4?
+          "User-scheduled retry at "+String(d.retryHour).padStart(2,"0")+":"+String(d.retryMinute).padStart(2,"0"):
+          Number(d.retryFailures)<=3?"Automatic retry "+d.retryFailures+"/3":
+          "Retry running · monitoring water rise";
+    }
     if(!tankDirty) {
       for(const [id,val] of Object.entries({
         height:d.height,capacity:d.capacity,tankCount:d.tankCount
@@ -729,10 +736,14 @@ async function loadSystemInfo(){
     systemSignal:d.loraRSSI+" dBm / "+d.loraSNR+" dB"
   };
   for(const [id,value] of Object.entries(fields))$(id).textContent=value??"--";
-  $("retrySystemState").textContent=d.retryFailures>0?"Water rise not detected · retry pending":"No water-supply alert";
-  $("retrySystemTime").textContent=d.retryFailures>0?durationClock(d.retrySeconds):"--:--:--";
+  $("retrySystemState").textContent=d.retryFailures>=4?
+    "Three retries failed · user retry time required":
+    d.retryFailures>0?"Water rise not detected · retry pending":"No water-supply alert";
+  $("retrySystemTime").textContent=d.retryFailures>=4&&!d.retryEnabled?
+    "SET RETRY TIME":d.retryFailures>0?durationClock(d.retrySeconds):"--:--:--";
   $("retrySystemFailures").textContent=d.retryFailures+" failed attempts · "+
-    (d.retryEnabled?"Manual retry time enabled":"Automatic retry intervals")+
+    (d.retryFailures<4?"15 / 30 / 60 minute retry sequence":
+      d.retryEnabled?"User-defined retry schedule":"Waiting for user-defined retry time")+
     (d.timeValid?"":" · NTP clock not synchronized");
   if(!retryTimeEditing && (savedRetryHour!==d.retryHour ||
        savedRetryMinute!==d.retryMinute || !$("retryScheduleTime").value)){

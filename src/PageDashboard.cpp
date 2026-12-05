@@ -45,7 +45,7 @@ void drawWaterTank(int x, int y, int w, int h, const Theme& t) {
   canvas.fillRoundRect(x + 3, top + 3, w - 6, bottom - top - 5, 9, t.tankEmpty);
   canvas.drawRoundRect(x, top, w, bottom - top + 1, 12, t.selBg);
 
-  if (sensorOnline() || loraLastValidPacketNumber > 0) {
+  if (sensorOnline()) {
     const float pct = constrain(waterLevelPercent, 0.0f, 100.0f);
     const int fill = (int)(innerH * pct / 100.0f);
     if (fill > 0) {
@@ -215,7 +215,7 @@ void drawPortrait(const Theme& t, const WeatherSnapshot& weather) {
   text(18, 104, "LIVE WATER LEVEL", 1, t.muted, t.panel);
   drawWaterTank(23, 120, 75, 103, t);
   text(111, 128, "WATER LEVEL", 1, t.muted, t.panel);
-  if (sensorOnline() || loraLastValidPacketNumber > 0) {
+  if (sensorOnline()) {
     char percent[16]; snprintf(percent, sizeof(percent), "%.0f%%", waterLevelPercent);
     text(108, 147, percent, 3, t.fg, t.panel);
     char litres[30];
@@ -226,9 +226,8 @@ void drawPortrait(const Theme& t, const WeatherSnapshot& weather) {
     text(108, 148, "--%", 3, t.warn, t.panel);
     text(111, 186, "SENSOR WAIT", 1, t.warn, t.panel);
   }
-  text(111, 207, remoteConnected ? "LoRa CONNECTED" :
-       (loraLastValidPacketNumber ? "LAST KNOWN LEVEL" : "LoRa DISCONNECTED"),
-      1, remoteConnected ? t.ok : t.err, t.panel);
+  text(111, 207, sensorOnline() ? "LoRa CONNECTED" : "NO LIVE READING",
+      1, sensorOnline() ? t.ok : t.err, t.panel);
 
   const bool warn = pumpRetryWarningActive();
   const uint16_t bg = warn ? t.err : t.panel;
@@ -246,14 +245,13 @@ void drawLandscape(const Theme& t, const WeatherSnapshot& weather) {
   card(8, 46, 154, 134, t);
   text(18, 55, "LIVE WATER LEVEL", 1, t.muted, t.panel);
   drawWaterTank(20, 68, 66, 101, t);
-  if (sensorOnline() || loraLastValidPacketNumber > 0) {
+  if (sensorOnline()) {
     char pct[16]; snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
     text(94, 85, pct, 2, t.fg, t.panel);
     char litres[20]; snprintf(litres, sizeof(litres), "%.0f L", waterVolumeLitres);
     text(94, 112, litres, 1, t.muted, t.panel);
   } else text(94, 86, "--%", 2, t.warn, t.panel);
-  text(94, 145, remoteConnected ? "LoRa OK" :
-       (loraLastValidPacketNumber ? "STALE" : "LoRa X"), 1,
+  text(94, 145, sensorOnline() ? "LoRa OK" : "NO DATA", 1,
       remoteConnected ? t.ok : t.err, t.panel);
 
   card(170, 46, 142, 61, t);

@@ -19,11 +19,9 @@ static const float MIN_CONFIRMED_RISE_PERCENT = 1.0f;
 static const unsigned long NO_RISE_TIMEOUT_MS = 15UL * 60UL * 1000UL;
 static const unsigned long MAX_PUMP_RUNTIME_MS = 60UL * 60UL * 1000UL;
 static const unsigned long RETRY_INTERVALS_MS[] = {
-  10UL * 60UL * 1000UL,
   15UL * 60UL * 1000UL,
   30UL * 60UL * 1000UL,
-  60UL * 60UL * 1000UL,
-  90UL * 60UL * 1000UL
+  60UL * 60UL * 1000UL
 };
 static const uint8_t RETRY_INTERVAL_COUNT =
     sizeof(RETRY_INTERVALS_MS) / sizeof(RETRY_INTERVALS_MS[0]);
@@ -40,6 +38,7 @@ static uint8_t manualRetryMinute = 0;
 static time_t manualRetryTarget = 0;
 static time_t retryTargetEpoch = 0;
 static bool retryWarningWasActive = false;
+static bool waterSupplyAlarmLatched = false;
 static unsigned long lastRetryWarningBeep = 0;
 static unsigned long resumeSensorValidSince = 0;
 static bool dryRunTestEnabled = false;
@@ -96,6 +95,7 @@ static bool sensorIsAvailable() {
 static void persistRetryRuntime() {
   retryPrefs.begin("retry-config", false);
   retryPrefs.putUChar("fails", failedAttempts);
+  retryPrefs.putBool("waterAlarm", waterSupplyAlarmLatched);
   retryPrefs.putBool("alarmFill", alarmFillActive);
   retryPrefs.putULong64("retryEp", (uint64_t)retryTargetEpoch);
   retryPrefs.end();
@@ -103,6 +103,7 @@ static void persistRetryRuntime() {
 
 static void clearRetryRuntime() {
   failedAttempts = 0;
+  waterSupplyAlarmLatched = false;
   alarmFillActive = false;
   retryTargetEpoch = 0;
   retryAt = 0;
@@ -149,15 +150,16 @@ void initializeManualPump() {
   manualRetryHour = retryPrefs.getUChar("timeH", 18);
   manualRetryMinute = retryPrefs.getUChar("timeM", 0);
   failedAttempts = retryPrefs.getUChar("fails", 0);
+  waterSupplyAlarmLatched = retryPrefs.getBool("waterAlarm", failedAttempts > 0);
   alarmFillActive = retryPrefs.getBool("alarmFill", false);
   retryTargetEpoch = (time_t)retryPrefs.getULong64("retryEp", 0);
   retryPrefs.end();
   if (manualRetryHour > 23) manualRetryHour = 18;
   if (manualRetryMinute > 59) manualRetryMinute = 0;
-  if (failedAttempts > 0) {
-    // millis() resets on reboot. If the stored absolute deadline cannot yet
-    // be checked (no valid RTC/NTP clock), restart one full interval safely.
-    retryAt = millis() + getRetryInterval();
+  if (failedAttempts > 0 || waterSupplyAlarmLatched) {
+    // Reset the millis deadline on reboot, never skip the three-retry limit.
+    retryAt = failedAttempts <= RETRY_INTERVAL_COUNT
+        ? millis() + getRetryInterval() : 0;
     autoPumpState = AUTO_RETRY_WAIT;
   }
   manualRetryTarget = 0;
@@ -223,10 +225,9 @@ void handleManualPumpTouch() {
 // RETRY POLICY
 // ==========================================
 unsigned long getRetryInterval() {
-  if (failedAttempts == 0) return RETRY_INTERVALS_MS[0];
-  uint8_t index = failedAttempts - 1;
-  if (index >= RETRY_INTERVAL_COUNT) index = RETRY_INTERVAL_COUNT - 1;
-  return RETRY_INTERVALS_MS[index];
+  const uint8_t index = failedAttempts ? failedAttempts - 1 : 0;
+  return RETRY_INTERVALS_MS[index < RETRY_INTERVAL_COUNT ?
+                            index : RETRY_INTERVAL_COUNT - 1];
 }
 
 bool alarmFillSessionActive() { return alarmFillActive; }
@@ -235,19 +236,21 @@ bool pumpRetryManualTimeEnabled() { return manualRetryEnabled; }
 uint8_t pumpRetryManualHour() { return manualRetryHour; }
 uint8_t pumpRetryManualMinute() { return manualRetryMinute; }
 
-bool pumpRetryWarningActive() {
-  // Warn after the first failed attempt, including scheduled manual retries.
-  return failedAttempts > 0 && autoPumpState == AUTO_RETRY_WAIT;
+bool pumpRetryWarningActive() { return waterSupplyAlarmLatched; }
+bool pumpRetryAwaitingUserTime() {
+  return waterSupplyAlarmLatched && failedAttempts >= 4 &&
+         !manualRetryEnabled && autoPumpState == AUTO_RETRY_WAIT;
 }
 
 uint32_t pumpRetryRemainingSeconds() {
-  if (manualRetryEnabled) {
+  if (autoPumpState != AUTO_RETRY_WAIT) return 0;
+  if (failedAttempts >= 4 && !manualRetryEnabled) return 0;
+  if (failedAttempts >= 4 && manualRetryEnabled) {
     if (!timeIsValid()) return 0;
     if (manualRetryTarget == 0) manualRetryTarget = calculateNextRetryTarget();
     time_t now = nowLocal();
     return manualRetryTarget > now ? (uint32_t)(manualRetryTarget - now) : 0;
   }
-  if (autoPumpState != AUTO_RETRY_WAIT) return 0;
   if (retryTargetEpoch > 0 && timeIsValid()) {
     const time_t now = nowLocal();
     return retryTargetEpoch > now ? (uint32_t)(retryTargetEpoch - now) : 0;
@@ -277,7 +280,8 @@ void pumpRetryClearManualTime() {
   manualRetryEnabled = false;
   manualRetryAttemptActive = false;
   manualRetryTarget = 0;
-  if (autoPumpState == AUTO_RETRY_WAIT && failedAttempts > 0) {
+  if (autoPumpState == AUTO_RETRY_WAIT && failedAttempts > 0 &&
+      failedAttempts <= RETRY_INTERVAL_COUNT) {
     const unsigned long interval = getRetryInterval();
     retryAt = millis() + interval;
     retryTargetEpoch = timeIsValid()
@@ -341,15 +345,23 @@ void stopAutomaticFilling(const char* reason, bool scheduleRetry) {
 
   if (scheduleRetry) {
     manualRetryAttemptActive = false;
+    waterSupplyAlarmLatched = true;
     if (failedAttempts < 250) ++failedAttempts;
-    const unsigned long interval = getRetryInterval();
-    retryAt = millis() + interval;
-    retryTargetEpoch = timeIsValid()
-        ? nowLocal() + (time_t)(interval / 1000UL) : 0;
     autoPumpState = AUTO_RETRY_WAIT;
+    if (failedAttempts <= RETRY_INTERVAL_COUNT) {
+      const unsigned long interval = getRetryInterval();
+      retryAt = millis() + interval;
+      retryTargetEpoch = timeIsValid()
+          ? nowLocal() + (time_t)(interval / 1000UL) : 0;
+      Serial.printf("Dry-run retry %u/3 in %lu minutes\n",
+                    failedAttempts, interval / 60000UL);
+    } else {
+      retryAt = 0;
+      retryTargetEpoch = 0;
+      manualRetryTarget = 0;
+      Serial.println("Three timed retries exhausted; waiting for user retry time");
+    }
     persistRetryRuntime();
-    Serial.printf("Retry scheduled in %lu minutes (attempt %u)\n",
-                  interval / 60000UL, failedAttempts);
   } else {
     clearRetryRuntime();
     autoPumpState = AUTO_IDLE;

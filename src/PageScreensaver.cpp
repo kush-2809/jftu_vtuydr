@@ -100,6 +100,47 @@ void weatherHero(int cx, int cy, int code, const Theme& t) {
       canvas.fillCircle(cx - 13 + i * 12, cloudY + 23, 2, t.accent);
   }
 }
+// Low-resolution vector alert artwork: bold triangle and exclamation.
+// All geometry is drawn in sprite memory, with no external image assets.
+void shortageTriangle(int cx, int cy, int radius, uint16_t color) {
+  const int top=cy-radius, bottom=cy+radius;
+  const int left=cx-radius, right=cx+radius;
+  for (int offset=-2; offset<=2; ++offset) {
+    canvas.drawLine(cx+offset, top, left+offset, bottom, color);
+    canvas.drawLine(cx+offset, top, right+offset, bottom, color);
+    canvas.drawFastHLine(left, bottom+offset, 2*radius+1, color);
+  }
+  canvas.fillRoundRect(cx-2, cy-radius/4, 5, radius/2+3, 2, color);
+  canvas.fillCircle(cx, cy+radius/2+1, 3, color);
+}
+String shortageCountdown() {
+  if (pumpManualRetryTrialActive()) return "CHECKING WATER";
+  if (autoPumpState == AUTO_FILLING) return "RETRY RUNNING";
+  if (autoPumpState != AUTO_RETRY_WAIT) return "CHECK SUPPLY";
+  const uint32_t seconds=pumpRetryRemainingSeconds();
+  char buffer[24];
+  snprintf(buffer, sizeof(buffer), "%02lu:%02lu:%02lu",
+           (unsigned long)(seconds/3600UL),
+           (unsigned long)((seconds/60UL)%60UL),
+           (unsigned long)(seconds%60UL));
+  return String(buffer);
+}
+void shortageWeatherArea(const Theme& t, int cx, int cy,
+                         int textX, int textWidth, int titleY,
+                         int timerY, int detailY) {
+  shortageTriangle(cx, cy, 25, t.err);
+  canvas.setFont(&fonts::Font2);
+  canvas.setTextSize(1);
+  fitted(textX, titleY, "NO WATER RISE", textWidth, t.err, t.bg);
+  canvas.setFont(&fonts::Font4);
+  canvas.setTextSize(1);
+  fitted(textX, timerY, shortageCountdown(), textWidth, t.fg, t.bg);
+  canvas.setFont(&fonts::Font2);
+  fitted(textX, detailY, autoPumpState == AUTO_RETRY_WAIT ?
+         "UNTIL NEXT RETRY" :
+         pumpManualRetryTrialActive() ? "VERIFYING FLOW" :
+         "WATER SUPPLY ALERT", textWidth, t.muted, t.bg);
+}
 void miniTank(int x, int y, int w, int h, uint16_t ink,
               uint16_t water, uint16_t background) {
   const int top = y + 6;
@@ -180,35 +221,39 @@ void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date
   const int split = W * 56 / 100;
   canvas.drawFastVLine(split, 140, H - 149, subdued);
 
-  // Reference-style panel: big icon + dominant temperature on one row,
-  // weather condition on the next, feels-like/humidity at the foot.
-  weatherHero(38, 174, weather.valid ? weather.weatherCode : -1, t);
-  canvas.setFont(&fonts::Font4);
-  canvas.setTextSize(2);
-  char temp[14];
-  if (weather.valid) snprintf(temp, sizeof(temp), "%.0f", weather.temperatureC);
-  else snprintf(temp, sizeof(temp), "--");
-  const int maxTempW = split - 77;
-  if (canvas.textWidth(temp) > maxTempW) canvas.setTextSize(1);
-  label(73, 146, temp, ink, bg);
-  const int temperatureEnd = 73 + canvas.textWidth(temp);
-  canvas.setTextSize(1);
-  canvas.setFont(&fonts::Font2);
-  const int degreeX = temperatureEnd + 3;
-  canvas.drawCircle(degreeX + 2, 155, 3, ink);
-  label(degreeX + 9, 150, "C", ink, bg);
-
-  canvas.setFont(&fonts::Font2);
-  fitted(13, 201, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
-         String("WEATHER OFFLINE"), split - 25, subdued, bg);
-  if (weather.valid && weather.detailsValid) {
-    char details[42];
-    snprintf(details, sizeof(details), "Feels %.0f  Hum %d%%",
-             weather.feelsLikeC, weather.humidityPercent);
-    fitted(13, 220, String(details), split - 22, subdued, bg);
+  if (pumpRetryWarningActive()) {
+    shortageWeatherArea(t, 39, 177, 77, split-84, 148, 167, 203);
   } else {
-    fitted(13, 220, weather.valid ? "CURRENT CONDITIONS" : "CHECK CONNECTION",
-           split - 22, subdued, bg);
+    // Reference-style panel: big icon + dominant temperature on one row,
+    // weather condition on the next, feels-like/humidity at the foot.
+    weatherHero(38, 174, weather.valid ? weather.weatherCode : -1, t);
+    canvas.setFont(&fonts::Font4);
+    canvas.setTextSize(2);
+    char temp[14];
+    if (weather.valid) snprintf(temp, sizeof(temp), "%.0f", weather.temperatureC);
+    else snprintf(temp, sizeof(temp), "--");
+    const int maxTempW = split - 77;
+    if (canvas.textWidth(temp) > maxTempW) canvas.setTextSize(1);
+    label(73, 146, temp, ink, bg);
+    const int temperatureEnd = 73 + canvas.textWidth(temp);
+    canvas.setTextSize(1);
+    canvas.setFont(&fonts::Font2);
+    const int degreeX = temperatureEnd + 3;
+    canvas.drawCircle(degreeX + 2, 155, 3, ink);
+    label(degreeX + 9, 150, "C", ink, bg);
+
+    canvas.setFont(&fonts::Font2);
+    fitted(13, 201, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
+           String("WEATHER OFFLINE"), split - 25, subdued, bg);
+    if (weather.valid && weather.detailsValid) {
+      char details[42];
+      snprintf(details, sizeof(details), "Feels %.0f  Hum %d%%",
+               weather.feelsLikeC, weather.humidityPercent);
+      fitted(13, 220, String(details), split - 22, subdued, bg);
+    } else {
+      fitted(13, 220, weather.valid ? "CURRENT CONDITIONS" : "CHECK CONNECTION",
+             split - 22, subdued, bg);
+    }
   }
   miniTank(split + 10, 145, 43, 76, ink, t.tankWater, bg);
   canvas.setFont(&fonts::Font4);
@@ -236,15 +281,28 @@ void drawTall(const Theme& t, const WeatherSnapshot& weather, const String& date
   canvas.drawFastHLine(10, 128, W - 20, blue);
   canvas.drawFastHLine(10, 130, W - 20, blue);
 
-  weatherSymbol(34, 160, weather.valid ? weather.weatherCode : -1, ink, blue);
-  canvas.setFont(&fonts::Font4);
-  char temp[20];
-  if (weather.valid) snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
-  else snprintf(temp, sizeof(temp), "-- C");
-  label(66, 145, temp, ink, bg);
-  canvas.setFont(&fonts::Font2);
-  fitted(66, 177, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
-         String("WEATHER OFFLINE"), W - 75, subdued, bg);
+  if (pumpRetryWarningActive()) {
+    shortageTriangle(37, 163, 22, t.err);
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextSize(1);
+    fitted(70, 141, "NO WATER RISE", W-80, t.err, bg);
+    canvas.setFont(&fonts::Font4);
+    fitted(70, 160, shortageCountdown(), W-80, ink, bg);
+    canvas.setFont(&fonts::Font2);
+    fitted(70, 187, autoPumpState == AUTO_RETRY_WAIT ?
+           "NEXT RETRY COUNTDOWN" : "CHECK WATER SUPPLY",
+           W-80, subdued, bg);
+  } else {
+    weatherSymbol(34, 160, weather.valid ? weather.weatherCode : -1, ink, blue);
+    canvas.setFont(&fonts::Font4);
+    char temp[20];
+    if (weather.valid) snprintf(temp, sizeof(temp), "%.0f C", weather.temperatureC);
+    else snprintf(temp, sizeof(temp), "-- C");
+    label(66, 145, temp, ink, bg);
+    canvas.setFont(&fonts::Font2);
+    fitted(66, 177, weather.valid ? String(weatherConditionLabel(weather.weatherCode)) :
+           String("WEATHER OFFLINE"), W - 75, subdued, bg);
+  }
   canvas.drawFastHLine(10, 198, W - 20, subdued);
 
   miniTank(17, 219, 61, 82, ink, t.tankWater, bg);
@@ -280,23 +338,5 @@ void drawClockTankScreensaver() {
   }
   if (W > H) drawWide(theme, weather, date);
   else drawTall(theme, weather, date);
-  if (pumpRetryWarningActive()) {
-    // Persistent warning strip: never obscure the tank or clock.
-    const int barY = H - 19;
-    canvas.fillRoundRect(5, barY, W - 10, 18, 4, theme.err);
-    canvas.setFont(&fonts::Font2);
-    canvas.setTextSize(1);
-    String line = "NO WATER  ";
-    if (pumpManualRetryTrialActive()) line += "CHECKING WATER";
-    else if (pumpRetryAwaitingUserTime()) line += "SET RETRY TIME";
-    else if (autoPumpState == AUTO_RETRY_WAIT) {
-      uint32_t sec = pumpRetryRemainingSeconds();
-      char b[22];
-      snprintf(b, sizeof(b), "NEXT %02lu:%02lu",
-         (unsigned long)(sec / 60), (unsigned long)(sec % 60));
-      line += b;
-    } else line += autoPumpState == AUTO_FILLING ? "RETRY RUNNING" : "CHECK WATER";
-    fitted(11, barY + 2, line, W - 22, theme.accentText, theme.err);
-  }
   canvas.pushSprite(0, 0);
 }

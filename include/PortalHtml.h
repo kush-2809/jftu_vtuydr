@@ -147,7 +147,7 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <div id="volume">Waiting for sensor</div><div class="message" id="tankLinkState">Connecting to LoRa sensor…</div>
 <small id="tankCountText">Tank configuration loading…</small></div>
 </div></div>
-<div class="panel"><small>PUMP OUTPUT</small><div class="value" id="pump">--</div><small id="pumpmode">--</small></div>
+<div class="panel"><small>PUMP OUTPUT</small><div class="value" id="pump">--</div><small id="pumpmode">--</small><div class="message" id="riseCounter">Rise detection standby</div></div>
 <div class="panel"><small>LoRa SENSOR</small><div class="value" id="link">--</div><small id="distance">--</small></div>
 <div class="panel"><small>AUTOMATIC MODE</small><div class="value" id="auto">--</div><small id="thresholds">--</small></div>
 <div class="panel span2"><h2>Manual pump control</h2>
@@ -616,6 +616,7 @@ async function refresh(){
     $("level").textContent=d.sensorConnected&&d.sensorValid&&d.levelValid?d.level.toFixed(1)+"%":"--%";
     $("volume").textContent=d.sensorConnected&&d.sensorValid&&d.levelValid?d.volume.toFixed(0)+" / "+d.capacity.toFixed(0)+" L":"Level unavailable";
     $("pump").textContent=d.pumpOn?"ON":"OFF";$("pumpmode").textContent=d.override?"Manual override":d.autoState;
+    $("riseCounter").textContent=Number(d.noRiseSeconds)>0?"Water-rise check in "+fmt(d.noRiseSeconds):d.retryWarning?"Water supply alert active":"Rise detection standby";
     updateManualCountdown(d);
     $("link").textContent=d.sensorConnected?"ONLINE":"OFFLINE";
     $("distance").textContent=d.sensorValid?"Distance: "+d.distance.toFixed(1)+" cm":"Sensor data unavailable";

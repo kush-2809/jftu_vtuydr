@@ -9,6 +9,7 @@
 #include "WiFiManager.h"
 #include "SmartTankState.h"
 #include "PumpController.h"
+#include "SecureLoRaProvision.h"
 #include "TankSettings.h"
 #include "Management.h"
 #include "FeatureControl.h"
@@ -223,6 +224,20 @@ void handleBrandingSave() {
 // The same data shown on the TFT System Info screen, with read-only telemetry.
 // Diagnostic data only: the browser owns the transient event timeline.
 // No logs are written to ESP32 RAM buffers, NVS or LittleFS.
+// The web UI NEVER transmits or reveals the key. USB Serial is required
+// for generating and enrolling the per-installation high-entropy key.
+void handleAdminLoraSecurity() {
+  if(!portalAuthCheck(server)) return;
+  String json="{";
+  json += "\"paired\":" + String(securePairReady()?"true":"false");
+  json += ",\"fingerprint\":\"" + securePairFingerprint() + "\"";
+  json += ",\"authFailures\":" + String(loraAuthFailures);
+  json += ",\"replayDrops\":" + String(loraReplayDrops);
+  json += ",\"encryptedOnly\":true";
+  json += "}";
+  server.sendHeader("Cache-Control","no-store");
+  server.send(200,"application/json",json);
+}
 void handleAdminRadioDiagnostics() {
   if (!portalAuthCheck(server)) return;
   String json = "{";
@@ -233,6 +248,8 @@ void handleAdminRadioDiagnostics() {
   json += ",\"reconnects\":" + String(loraReconnectCount);
   json += ",\"sensorErrors\":" + String(sensorErrors);
   json += ",\"invalidPackets\":" + String(invalidPackets);
+  json += ",\"authFailures\":" + String(loraAuthFailures);
+  json += ",\"replayDrops\":" + String(loraReplayDrops);
   json += ",\"lastKind\":" + String(loraLastPacketKind);
   json += ",\"lastPacketMs\":" + String(lastPacketMillis);
   json += ",\"packetAgeMs\":" + String(lastPacketMillis ? (uint32_t)(millis() - lastPacketMillis) : 0);
@@ -912,6 +929,7 @@ void webPortalConfigure() {
   server.on("/api/admin/pump-policy", HTTP_GET, handleAdminPumpPolicyGet);
   server.on("/api/admin/pump-policy", HTTP_POST, handleAdminPumpPolicySave);
   server.on("/api/admin/radio-diagnostics", HTTP_GET, handleAdminRadioDiagnostics);
+  server.on("/api/admin/lora-security", HTTP_GET, handleAdminLoraSecurity);
   server.on("/api/admin/dry-run-test", HTTP_POST, handleDryRunTestPost);
   server.on("/api/wifi/scan", HTTP_POST, handleWifiScanStart);
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScanResult);

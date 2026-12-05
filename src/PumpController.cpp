@@ -71,6 +71,13 @@ void dryRunTestSetEnabled(bool enabled) {
 }
 
 // Persisted administrator policy. Minutes are bounded to avoid overflow.
+uint32_t noRiseTimeoutMs();
+uint32_t pumpNoRiseRemainingSeconds() {
+  if (autoPumpState != AUTO_FILLING || fillingConfirmed || dryRunTestActive()) return 0;
+  const uint32_t duration = noRiseTimeoutMs();
+  const uint32_t elapsed = (uint32_t)(millis() - pumpStartedAt);
+  return elapsed < duration ? (duration - elapsed + 999UL) / 1000UL : 0;
+}
 uint16_t pumpNoRiseMinutes() { return noRiseMinutes; }
 uint16_t pumpRetryDelayMinutes(uint8_t slot) {
   return retryMinutes[slot < 4 ? slot : 3];
@@ -116,7 +123,7 @@ static void loadSafetyPolicy() {
     if (times[i]>=1 && times[i]<=MAX_RETRY_MINUTES)
       retryMinutes[i] = times[i];
 }
-static uint32_t noRiseTimeoutMs() {
+uint32_t noRiseTimeoutMs() {
   return (uint32_t)noRiseMinutes * 60000UL;
 }
 
@@ -492,6 +499,9 @@ void updateAutomaticPumpController() {
     if (!dryRunTestActive() && !manualRiseConfirmed &&
         millis() - manualOverrideStartedAt >= noRiseTimeoutMs()) {
       stopManualOverride("no water rise during manual override");
+      waterSupplyAlarmLatched = true;
+      persistRetryRuntime();
+      Serial.println("Water-supply warning latched after manual no-rise stop");
       return;
     }
     if (millis() - manualOverrideStartedAt >=

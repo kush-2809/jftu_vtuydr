@@ -17,6 +17,8 @@
 static const unsigned long TOUCH_DEBOUNCE_MS = 50;
 static const float MIN_CONFIRMED_RISE_PERCENT = 1.0f;
 static uint16_t noRiseMinutes = 15;
+static uint32_t activeRiseTimeoutMs = 15UL * 60000UL;
+static uint32_t activeManualRiseTimeoutMs = 15UL * 60000UL;
 static const unsigned long MAX_PUMP_RUNTIME_MS = 60UL * 60UL * 1000UL;
 static uint16_t retryMinutes[4] = {15, 30, 60, 90};
 static constexpr uint8_t RETRY_INTERVAL_COUNT = 3;
@@ -74,7 +76,7 @@ void dryRunTestSetEnabled(bool enabled) {
 uint32_t noRiseTimeoutMs();
 uint32_t pumpNoRiseRemainingSeconds() {
   if (autoPumpState != AUTO_FILLING || fillingConfirmed || dryRunTestActive()) return 0;
-  const uint32_t duration = noRiseTimeoutMs();
+  const uint32_t duration = activeRiseTimeoutMs;
   const uint32_t elapsed = (uint32_t)(millis() - pumpStartedAt);
   return elapsed < duration ? (duration - elapsed + 999UL) / 1000UL : 0;
 }
@@ -242,6 +244,7 @@ void startManualOverride() {
 
   manualOverrideActive = true;
   manualOverrideStartedAt = millis();
+  activeManualRiseTimeoutMs = noRiseTimeoutMs();
   manualStartLevel = waterLevelPercent;
   manualRiseConfirmed = false;
   drivePumpOutput(true);
@@ -354,6 +357,7 @@ void startAutomaticFilling(const char* reason) {
   if (!sensorIsAvailable() || !featureSsrEnabled() ||
       waterLevelPercent >= pumpAutoOffLevel) return;
   pumpStartLevel = waterLevelPercent;
+  activeRiseTimeoutMs = noRiseTimeoutMs();
   pumpStartedAt = millis();
   fillingConfirmed = false;
   // Persist the active fill intent BEFORE energising the SSR. A power loss
@@ -503,7 +507,7 @@ void updateAutomaticPumpController() {
       }
     }
     if (!dryRunTestActive() && !manualRiseConfirmed &&
-        millis() - manualOverrideStartedAt >= noRiseTimeoutMs()) {
+        millis() - manualOverrideStartedAt >= activeManualRiseTimeoutMs) {
       stopManualOverride("no water rise during manual override");
       waterSupplyAlarmLatched = true;
       persistRetryRuntime();

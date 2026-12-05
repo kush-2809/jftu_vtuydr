@@ -365,7 +365,7 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 </form></div>
 <div class="panel" style="margin-bottom:14px">
 <h2>Temporary SSR load test</h2>
-<p class="muted">For supervised bench testing with a 100 W lamp only. Bypasses the 15-minute water-rise (dry-run) detection for up to 60 minutes. This does not force the SSR on or bypass sensor/LoRa checks, the tank OFF threshold, or the maximum pump runtime. Automatically resets after 60 minutes or on ESP32 restart.</p>
+<p class="muted">For supervised bench testing with a 100 W lamp only. Bypasses the configured water-rise (dry-run) detection for up to 60 minutes. This does not force the SSR on or bypass sensor/LoRa checks, the tank OFF threshold, or the maximum pump runtime. Automatically resets after 60 minutes or on ESP32 restart.</p>
 <div class="help" id="dryRunTestStatus">Dry-run protection: checking...</div>
 <div class="actions"><button type="button" class="danger" id="dryRunTestEnable">Disable dry-run for 60 min</button><button type="button" class="alt" id="dryRunTestDisable">Restore dry-run now</button></div>
 <div class="message" id="dryRunTestMessage" role="status"></div>
@@ -629,7 +629,7 @@ async function refresh(){
     $("retryAlert").classList.toggle("hidden",!d.retryWarning);
     if(d.retryWarning){
       $("retryCountdown").textContent=d.retryAwaitTime?"Awaiting retry time":
-        d.autoState==="FILLING"?"RETRY RUNNING":fmt(d.retrySeconds);
+        d.autoState==="FILLING"?"RETRY RUNNING":d.autoState!=="RETRY WAIT"?"CHECK WATER SUPPLY":fmt(d.retrySeconds);
       $("retryLabel").textContent=d.retryAwaitTime?"Three retries failed · set a retry time":
         d.retryManual&&Number(d.retryFailures)>=4?
           "User-scheduled retry at "+String(d.retryHour).padStart(2,"0")+":"+String(d.retryMinute).padStart(2,"0"):
@@ -754,10 +754,9 @@ async function loadSystemInfo(){
   };
   for(const [id,value] of Object.entries(fields))$(id).textContent=value??"--";
   $("retrySystemState").textContent=d.retryFailures>=4?
-    "Three retries failed · user retry time required":
+    "Three retries failed · continuing configured retry policy":
     d.retryFailures>0?"Water rise not detected · retry pending":"No water-supply alert";
-  $("retrySystemTime").textContent=d.retryFailures>=4&&!d.retryEnabled?
-    "SET RETRY TIME":d.retryFailures>0?durationClock(d.retrySeconds):"--:--:--";
+  $("retrySystemTime").textContent=d.retryFailures>0?durationClock(d.retrySeconds):"--:--:--";
   $("retrySystemFailures").textContent=d.retryFailures+" failed attempts · "+
     (d.retryFailures<4?"15 / 30 / 60 minute retry sequence":
       d.retryEnabled?"User-defined retry schedule":"Waiting for user-defined retry time")+
@@ -983,7 +982,7 @@ async function loadDryRunTest(){
   const seconds=String(remaining%60).padStart(2,"0");
   $("dryRunTestStatus").textContent=state.active?
     "TEST ACTIVE — dry-run bypass ends in "+minutes+":"+seconds+" (or on restart)":
-    "Dry-run protection: ENABLED (normal 15-minute water-rise check)";
+    "Dry-run protection: ENABLED (admin-configured rise timeout)";
   $("dryRunTestEnable").disabled=Boolean(state.active);
   $("dryRunTestDisable").disabled=!state.active;
  }catch(err){$("dryRunTestStatus").textContent="Unable to read test status: "+err.message;}

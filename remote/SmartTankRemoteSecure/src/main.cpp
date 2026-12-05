@@ -23,6 +23,28 @@ static uint8_t pairKey[SecureLoRa::KEY_SIZE]={};
 static bool paired=false,radioReady=false,sessionReady=false;
 static uint8_t sessionChallenge[SecureLoRa::CHALLENGE_SIZE]={};
 static uint8_t bootIdentity[8]={};
+// Reserve 4096 unique per-session IDs in NVS, then consume them in RAM.
+// A power cut skips unused IDs but can never repeat one; no per-packet writes.
+static uint64_t nextSessionId=0, reservedEnd=0;
+static bool rotateSessionId() {
+  if(nextSessionId>=reservedEnd) {
+    Preferences p;
+    if(!p.begin("lora-session",false)) return false;
+    const uint64_t start=p.getULong64("next",1);
+    if(start==0 || start>UINT64_MAX-4096ULL) {p.end();return false;}
+    const uint64_t end=start+4096ULL;
+    const size_t bytes=p.putULong64("next",end);
+    const bool verified=bytes==sizeof(uint64_t) && p.getULong64("next",0)==end;
+    p.end();
+    if(!verified) return false;
+    nextSessionId=start;
+    reservedEnd=end;
+  }
+  const uint64_t sid=nextSessionId++;
+  for(uint8_t i=0;i<8;++i)
+    bootIdentity[i]=(uint8_t)(sid >> (56-8*i));
+  return true;
+}
 static uint32_t sequence=0,lastCycle=0;
 static uint32_t packetsSent=0,sensorFailures=0,challengeAuthFailures=0;
 static String serialCommand;
@@ -108,7 +130,11 @@ static void pollChallenge() {
     // Every accepted NEW challenge receives a new random remote identity.
     // This prevents AES-GCM nonce/key reuse even if a previously seen
     // controller challenge is replayed against this remote.
-    SecureLoRa::randomBytes(bootIdentity,sizeof(bootIdentity));
+    if(!rotateSessionId()) {
+      sessionReady=false;
+      Serial.println("[LoRa SEC] NVS session reservation failed: radio TX blocked");
+      return;
+    }
     sequence=0;
     sessionReady=true;
     Serial.println("[LoRa SEC] Authenticated new controller session");
@@ -179,7 +205,6 @@ void setup() {
   pinMode(US_LED_PIN,OUTPUT);digitalWrite(US_LED_PIN,LOW);
   pinMode(TRIG_PIN,OUTPUT);pinMode(ECHO_PIN,INPUT);
   digitalWrite(TRIG_PIN,LOW);
-  SecureLoRa::randomBytes(bootIdentity,sizeof(bootIdentity));
   Preferences p;
   if(p.begin("lora-pair",true)) {
     if(p.getBytesLength("key")==sizeof(pairKey))

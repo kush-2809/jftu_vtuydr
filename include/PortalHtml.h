@@ -332,6 +332,22 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <button type="submit">Save tank configuration</button><div id="settingsmsg" class="message" role="status"></div>
 </form></div>
 <div class="panel" style="margin-bottom:14px">
+<div class="eyebrow">ADMIN ONLY · LIVE SESSION</div>
+<h2>LoRa &amp; ultrasonic diagnostics</h2>
+<p class="muted">Live counters come from the ESP32-S3. The event timeline is kept only in this browser tab, while Configuration is open; it is not recorded on the controller. Times are shown using your browser clock.</p>
+<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px">
+<div class="help"><small>LoRa link</small><div id="radioLink" class="value">--</div></div>
+<div class="help"><small>Disconnections</small><div id="radioDisconnects" class="value">--</div></div>
+<div class="help"><small>Sensor error cycles</small><div id="radioSensorErrors" class="value">--</div></div>
+<div class="help"><small>Invalid payloads</small><div id="radioInvalid" class="value">--</div></div>
+</div>
+<div class="help" id="radioLast">Latest received packet: waiting for admin diagnostics...</div>
+<div class="actions"><button type="button" class="alt" id="radioClearLocal">Clear browser logs</button></div>
+<div id="radioLogStatus" class="message" role="status">Waiting for live diagnostics...</div>
+<div id="radioLog" role="log" aria-live="off" style="height:240px;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;font:12px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere"></div>
+<small>Log collection stops when this tab is hidden or Configuration is closed. Reopening starts a new browser timeline; no historical events are retrievable.</small>
+</div>
+<div class="panel" style="margin-bottom:14px">
 <h2>Temporary SSR load test</h2>
 <p class="muted">For supervised bench testing with a 100 W lamp only. Bypasses the 15-minute water-rise (dry-run) detection for up to 60 minutes. This does not force the SSR on or bypass sensor/LoRa checks, the tank OFF threshold, or the maximum pump runtime. Automatically resets after 60 minutes or on ESP32 restart.</p>
 <div class="help" id="dryRunTestStatus">Dry-run protection: checking...</div>
@@ -482,7 +498,8 @@ function showPage(id){
  if(id==="network")loadNetwork().catch(()=>{});
  if(id==="location")loadLocation().catch(()=>{});
  if(id==="system")loadSystemInfo();
- if(id==="configuration")loadDryRunTest();
+ if(id==="configuration"){loadDryRunTest();pollRadioDiagnostics();}
+ else {radioPrevious=null;}
 }
 async function switchPage(id){
  if(id!=="configuration"){
@@ -829,6 +846,77 @@ $("brandingForm").onsubmit=async e=>{
   brandingDirty=false;await refresh();
  }catch(err){$("brandingMsg").textContent="Save failed: "+err.message;}
 };
+// Browser-only session timeline; no localStorage and no server-side event log.
+let radioPrevious=null,radioPolling=false;
+let radioLocalLines=0;
+function radioLogLine(message){
+ const log=$("radioLog");
+ const row=document.createElement("div");
+ row.textContent="["+new Date().toLocaleTimeString()+"] "+message;
+ log.appendChild(row);
+ if(++radioLocalLines>200){log.removeChild(log.firstChild);radioLocalLines--;}
+ log.scrollTop=log.scrollHeight;
+}
+function radioClockFromAge(ageMs){
+ if(!Number.isFinite(Number(ageMs)))return "--";
+ return new Date(Date.now()-Math.max(0,Number(ageMs))).toLocaleTimeString();
+}
+async function pollRadioDiagnostics(){
+ if(radioPolling||document.hidden||!adminActive||
+    !$("configuration").classList.contains("active"))return;
+ radioPolling=true;
+ try{
+  const d=await request("/api/admin/radio-diagnostics");
+  // Changing tabs never leaves a hidden admin log running.
+  if(document.hidden||!adminActive||!$("configuration").classList.contains("active"))return;
+  $("radioLink").textContent=d.connected?"CONNECTED":"OFFLINE";
+  $("radioDisconnects").textContent=d.disconnects;
+  $("radioSensorErrors").textContent=d.sensorErrors;
+  $("radioInvalid").textContent=d.invalidPackets;
+  const kind=["NONE","DISTANCE","SENSOR ERROR","INVALID PAYLOAD"][d.lastKind]||"UNKNOWN";
+  const lastAge=Number(d.packetAgeMs);
+  $("radioLast").textContent="Latest RX: "+kind+
+    (Number(d.packets)>0?" · "+radioClockFromAge(lastAge)+" · "+Math.round(lastAge/1000)+"s ago":" · none yet")+
+    " · last valid "+(Number(d.lastValidPacket)>0?Number(d.lastValidDistanceCm).toFixed(1)+" cm":"--")+
+    (Number(d.lastValidPacket)>0?" ("+radioClockFromAge(d.lastValidAgeMs)+")":"")+
+    " · RSSI "+d.rssi+" dBm · SNR "+d.snr+" dB";
+  if(!radioPrevious){
+   radioLogLine("Monitoring started. Counters since controller boot: "+d.disconnects+
+     " LoRa disconnects, "+d.sensorErrors+" sensor error cycles, "+
+     d.invalidPackets+" malformed packets.");
+  }else if(Number(d.uptimeMs)<Number(radioPrevious.uptimeMs)||
+       Number(d.packets)<Number(radioPrevious.packets)){
+   radioLogLine("Controller restarted or diagnostic counters were cleared.");
+  }else{
+   const lost=Number(d.disconnects)-Number(radioPrevious.disconnects);
+   const rejoined=Number(d.reconnects)-Number(radioPrevious.reconnects);
+   if(lost>0)radioLogLine("LoRa DISCONNECTED"+(lost>1?" x"+lost:""));
+   if(rejoined>0)radioLogLine("LoRa RECONNECTED"+(rejoined>1?" x"+rejoined:""));
+   const newPackets=Number(d.packets)-Number(radioPrevious.packets);
+   const errDiff=Number(d.sensorErrors)-Number(radioPrevious.sensorErrors);
+   const badDiff=Number(d.invalidPackets)-Number(radioPrevious.invalidPackets);
+   if(newPackets>0){
+    if(d.lastKind===1)radioLogLine("RX distance: "+
+       Number(d.lastValidDistanceCm).toFixed(1)+" cm · RSSI "+d.rssi+
+       " dBm · SNR "+d.snr+" dB"+(newPackets>1?" ("+newPackets+" packets since poll)":""));
+    else radioLogLine("Received "+newPackets+" packet(s); latest: "+kind);
+   }
+   if(errDiff>0)radioLogLine("ULTRASONIC: "+errDiff+" failed sensor cycle(s) (DIST:ERR)");
+   if(badDiff>0)radioLogLine("LoRa invalid/malformed payloads: +"+badDiff);
+  }
+  radioPrevious=d;
+  $("radioLogStatus").textContent="Live · polling every 1 second · browser-only history";
+ }catch(error){
+  $("radioLogStatus").textContent="Diagnostics unavailable: "+error.message;
+  if(/401|403|login|password/i.test(error.message))radioPrevious=null;
+ }finally{radioPolling=false;}
+}
+$("radioClearLocal").onclick=()=>{
+ $("radioLog").textContent="";
+ radioLocalLines=0;
+ radioLogLine("Browser timeline cleared; controller counters unchanged.");
+};
+setInterval(pollRadioDiagnostics,1000);
 async function loadDryRunTest(){
  if(!adminActive)return;
  try{

@@ -83,6 +83,12 @@ void dryRunTestSetEnabled(bool enabled) {
 // Persisted administrator policy. Minutes are bounded to avoid overflow.
 uint32_t noRiseTimeoutMs();
 uint32_t pumpNoRiseRemainingSeconds() {
+  if (manualOverrideActive && !manualRiseConfirmed && !dryRunTestActive()) {
+    const uint32_t elapsed=(uint32_t)(millis() -
+        (manualRetryTrial ? manualTrialStartedAt : manualOverrideStartedAt));
+    return elapsed < activeManualRiseTimeoutMs ?
+        (activeManualRiseTimeoutMs - elapsed + 999UL) / 1000UL : 0;
+  }
   if (autoPumpState != AUTO_FILLING || fillingConfirmed || dryRunTestActive()) return 0;
   const uint32_t duration = activeRiseTimeoutMs;
   const uint32_t elapsed = (uint32_t)(millis() - pumpStartedAt);
@@ -161,6 +167,7 @@ static void persistRetryRuntime() {
   retryPrefs.begin("retry-config", false);
   retryPrefs.putUChar("fails", failedAttempts);
   retryPrefs.putBool("waterAlarm", waterSupplyAlarmLatched);
+  retryPrefs.putBool("manualFault", manualRetryPending);
   retryPrefs.putBool("alarmFill", alarmFillActive);
   retryPrefs.putULong64("retryEp", (uint64_t)retryTargetEpoch);
   retryPrefs.end();
@@ -172,6 +179,9 @@ static void clearRetryRuntime() {
   alarmFillActive = false;
   retryTargetEpoch = 0;
   retryAt = 0;
+  manualRetryPending = false;
+  manualRetryTrial = false;
+  manualRemainingMs = 0;
   persistRetryRuntime();
 }
 
@@ -217,18 +227,27 @@ void initializeManualPump() {
   manualRetryMinute = retryPrefs.getUChar("timeM", 0);
   failedAttempts = retryPrefs.getUChar("fails", 0);
   waterSupplyAlarmLatched = retryPrefs.getBool("waterAlarm", failedAttempts > 0);
+  const bool manualFaultAtBoot = retryPrefs.getBool("manualFault", false);
   alarmFillActive = retryPrefs.getBool("alarmFill", false);
   retryTargetEpoch = (time_t)retryPrefs.getULong64("retryEp", 0);
   retryPrefs.end();
   if (manualRetryHour > 23) manualRetryHour = 18;
   if (manualRetryMinute > 59) manualRetryMinute = 0;
-  if (failedAttempts > 0) {
-    // Re-arm a documented auto retry after reboot; never energise blindly.
+  if (manualFaultAtBoot) {
+    // A physical reboot revokes manual restart authorization. Keep the
+    // warning visible, but NEVER convert the manual retry into Auto.
+    manualRetryPending = false;
+    manualRetryTrial = false;
+    failedAttempts = 0;
+    retryAt = 0;
+    retryTargetEpoch = 0;
+    persistRetryRuntime();
+    Serial.println("Manual dry-run resume cancelled by reboot; warning retained");
+  } else if (failedAttempts > 0) {
+    // Re-arm a documented automatic retry after reboot, still sensor gated.
     retryAt = millis() + getRetryInterval();
     autoPumpState = AUTO_RETRY_WAIT;
   }
-  // A manual-only no-rise alert may be latched with zero auto failures.
-  // Restore its warning after reboot WITHOUT scheduling an auto restart.
   manualRetryTarget = 0;
 }
 

@@ -5,7 +5,7 @@
 - **Identical controller and remote firmware images** can be flashed to many installations.
 - **Each controller–remote pair uses a different random 256-bit key**, provisioned over trusted *physical USB Serial*, never placed into either firmware image.
 - Telemetry uses **AES-256-GCM** with authentication of the full binary packet header and sensor reading.
-- The controller sends an **authenticated random 128-bit session challenge**. Both peers derive a unique session AES key using HMAC-SHA-256 and the remote's independent random 64-bit session identity.
+- The controller sends an **authenticated random 128-bit session challenge**. Both peers derive a unique session AES key using HMAC-SHA-256 and the remote's unique 64-bit session identifier, reserved from NVS in blocks.
 - Packets carry an incrementing 32-bit sequence number. The controller accepts only strictly newer counters from the current authenticated remote identity.
 - An S3 restart or link timeout generates a new controller challenge; previously captured sensor packets cannot authenticate in the new session.
 - Unpaired S3 boards reject all radio telemetry. **There is no plaintext fallback**, including after a firmware upgrade.
@@ -75,7 +75,7 @@ Repeat the process with **a fresh `PAIR NEW` on each controller** for pair #2, p
 - Controller challenge: 36 bytes: `STC1` (4), 128-bit challenge (16), truncated HMAC-SHA-256 authentication tag (16).
 - Remote data: 37 bytes: `STD1` (4), remote session identity (8), sequence number (4), AES-GCM ciphertext (5), GCM tag (16).
 - The 5-byte sensor payload contains a validity byte and 32-bit signed big-endian distance in tenths of a centimetre.
-- The GCM nonce uses 4 fixed direction bytes and the 8-byte representation of the per-session increasing sequence number. Session keys are diversified by challenge and remote session identity.
+- The GCM nonce uses 4 fixed direction bytes and the 8-byte representation of the per-session increasing sequence number. Session keys are diversified by challenge and a unique remote session ID; IDs are reserved in blocks of 4096 in NVS, so reboot or repeated challenges cannot reuse an ID. If NVS reservation fails, the remote refuses to transmit.
 - Both radios use 433 MHz, SF7, 125 kHz bandwidth, 4/5 coding rate, sync word `0x12` and the LoRa hardware CRC.
 - Secure LoRa frame and key derivation implementation is identically copied into `include/SecureLoRaCrypto.h` and `remote/SmartTankRemoteSecure/include/SecureLoRaCrypto.h`; keep both copies synchronized when modifying the protocol.
 

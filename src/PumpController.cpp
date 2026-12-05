@@ -409,7 +409,22 @@ void pumpRetryClearManualTime() {
 // the session into an autonomous Auto fill. No pending manual operation is
 // restored after reboot (the motor must not unexpectedly restart).
 static void scheduleManualDryRunRetry() {
-  manualRemainingMs = manualOverrideRemainingSeconds();
+  if (!manualRetryPending) {
+    const uint32_t elapsed=(uint32_t)(millis()-manualOverrideStartedAt);
+    manualRemainingMs = elapsed >= manualRunBudgetMs ?
+        0 : manualRunBudgetMs - elapsed;
+  }
+  // Retry trials never spend the saved manual runtime budget.
+  if (manualRemainingMs == 0) {
+    // No unused requested runtime remains; do not schedule a phantom retry.
+    manualOverrideActive = false;
+    drivePumpOutput(false);
+    setOverridePendingOn(false);
+    waterSupplyAlarmLatched = true;
+    persistRetryRuntime();
+    Serial.println("Manual dry-run: no requested runtime remaining, no retry");
+    return;
+  }
   manualOverrideActive = false;
   manualRetryPending = true;
   manualRetryTrial = false;

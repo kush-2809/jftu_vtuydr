@@ -550,6 +550,14 @@ void updateAutomaticPumpController() {
       if (!fillingConfirmed &&
           waterLevelPercent >= pumpStartLevel + MIN_CONFIRMED_RISE_PERCENT) {
         fillingConfirmed = true;
+        if (waterSupplyAlarmLatched) {
+          waterSupplyAlarmLatched = false;
+          failedAttempts = 0;
+          retryTargetEpoch = 0;
+          retryAt = 0;
+          persistRetryRuntime();
+          Serial.println("Water rise verified; supply warning cleared");
+        }
         Serial.println("Water rise confirmed");
       }
       if (!dryRunTestActive() && !fillingConfirmed &&
@@ -560,53 +568,34 @@ void updateAutomaticPumpController() {
 
    case AUTO_RETRY_WAIT: {
       if (waterLevelPercent >= pumpAutoOffLevel) {
-        // Water has reached the target while the pump was paused; no retry is needed.
         clearRetryRuntime();
         autoPumpState = AUTO_IDLE;
         manualRetryAttemptActive = false;
-        pumpRetryClearManualTime();
         break;
       }
       if (!managementAllowsAuto() && !alarmFillActive) {
+        // An explicit mode change cancels retry, not an automatic timer.
         clearRetryRuntime();
         autoPumpState = AUTO_IDLE;
-        manualRetryAttemptActive = false;
-        pumpRetryClearManualTime();
         break;
       }
-      if (manualRetryEnabled) {
-        if (timeIsValid()) {
-          if (manualRetryTarget == 0) manualRetryTarget = calculateNextRetryTarget();
-          if (manualRetryTarget != 0 && nowLocal() >= manualRetryTarget) {
-            // Suppress the red alert while the user-requested retry attempt
-            // is actually running. If it fails again, scheduleRetry clears
-            // this latch and the warning returns.
-            manualRetryEnabled = false;
-            manualRetryTarget = 0;
-            retryTargetEpoch = 0;
-            retryPrefs.begin("retry-config", false);
-            retryPrefs.putBool("timeEn", false);
-            retryPrefs.end();
-            manualRetryAttemptActive = true;
-            retryAt = millis();
-            persistRetryRuntime();
-          }
+      if (failedAttempts <= RETRY_INTERVAL_COUNT) {
+        bool retryDue = (long)(now - retryAt) >= 0;
+        if (retryTargetEpoch > 0 && timeIsValid())
+          retryDue = nowLocal() >= retryTargetEpoch;
+        if (retryDue) startAutomaticFilling("timed dry-run retry");
+      } else if (manualRetryEnabled && timeIsValid()) {
+        if (manualRetryTarget == 0)
+          manualRetryTarget = calculateNextRetryTarget();
+        if (manualRetryTarget > 0 && nowLocal() >= manualRetryTarget) {
+          // Preserve the user schedule: if this fails again, wait until
+          // the next scheduled day rather than automatically cycling.
+          manualRetryTarget = calculateNextRetryTarget();
+          startAutomaticFilling("user-scheduled retry");
         }
-      } else if (!alarmFillActive && !managementAllowsAuto() &&
-                 waterLevelPercent > pumpAutoOnLevel) {
-        clearRetryRuntime();
-        autoPumpState = AUTO_IDLE;
-        break;
       }
-
-      bool retryDue = (long)(now - retryAt) >= 0;
-      if (retryTargetEpoch > 0 && timeIsValid()) {
-        retryDue = nowLocal() >= retryTargetEpoch;
-      }
-      if (!manualRetryEnabled && retryDue) {
-        startAutomaticFilling("retry timer");
-      }
-         break;
+      // Without a valid clock/scheduled time, fail safe and wait.
+      break;
     }
 
     case AUTO_WAIT_SENSOR:

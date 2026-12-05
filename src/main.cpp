@@ -15,10 +15,13 @@
 #include "TimeService.h"
 #include "Scheduler.h"
 #include "DisplayEngine.h"
+#include "PageScreensaver.h"
+#include "UiTypography.h"
 #include "UiPages.h"
 #include "Telemetry.h"
 #include "Management.h"
 #include "FeatureControl.h"
+#include "WeatherService.h"
 
 // All globals are in StateDefinitions.cpp
 // All pages are in Page*.cpp / UiDrawHelpers.cpp / UiPages.cpp
@@ -30,7 +33,9 @@
 // DISPLAY ROUTER
 // ==========================================
 void drawCurrentScreen() {
-  if (!displayReady) return;
+  if (!displayReady || displayBrightnessPercent()==0) return;
+  if (displayScreensaverActive()) { drawClockTankScreensaver(); return; }
+  uiFontClassic(); // Prevent large clock font leaking into regular TFT pages.
   switch (uiPage()) {
     case Page::Dashboard:          drawDashboard(); return;
     case Page::MainMenu:           uiMenuDraw("MAIN MENU", 0); return;
@@ -57,6 +62,8 @@ void drawCurrentScreen() {
     case Page::DisplayNTP:         uiDisplayNTPDraw(); return;
 
     case Page::ManagementMode:     uiManagementModeDraw(); return;
+    case Page::ManagementThresholds: uiManagementThresholdsDraw(); return;
+    case Page::ManagementOverride: uiManagementOverrideDraw(); return;
     case Page::ManagementBuzzer:   uiManagementBuzzerDraw(); return;
     case Page::ManagementRotation: uiManagementRotationDraw(); return;
     case Page::NetworkStatus:      uiNetworkStatusDraw(); return;
@@ -103,7 +110,8 @@ void setup() {
   schedulerInit();
   displayEngineInit();
   wifiManagerBegin();
-telemetryInit();
+  weatherServiceBegin();
+  telemetryInit();
   drawCurrentScreen();
 }
 
@@ -111,6 +119,14 @@ telemetryInit();
 // LOOP
 // ==========================================
 void loop() {
+  // Expired or logged-out portal admin sessions also lock physical config.
+  if (!adminUnlocked() &&
+      (uiPage() == Page::AdminConfig ||
+       uiPage() == Page::AdminTankHeight ||
+       uiPage() == Page::AdminTankCapacity ||
+       uiPage() == Page::AdminThresholds)) {
+    uiGoRoot();
+  }
   updateEncoder();
   handleManualPumpTouch();
 
@@ -137,6 +153,8 @@ void loop() {
     case Page::DisplayNTP:         uiDisplayNTPTick(); break;
     case Page::Telemetry:          uiTelemetryTick(); break;
     case Page::ManagementMode:    uiManagementModeTick(); break;
+    case Page::ManagementThresholds: uiManagementThresholdsTick(); break;
+    case Page::ManagementOverride: uiManagementOverrideTick(); break;
     case Page::ManagementBuzzer:  uiManagementBuzzerTick(); break;
     case Page::ManagementRotation: uiManagementRotationTick(); break;
     case Page::NetworkStatus:     uiNetworkStatusTick(); break;
@@ -152,7 +170,11 @@ void loop() {
   }
 
   unsigned long now = millis();
-  if (now - lastDisplayUpdate >= DISPLAY_INTERVAL) {
+  // Idle clock only needs a one-second refresh. Keep normal pages and
+  // regular UI at the existing responsive 150 ms cadence.
+  const unsigned long frameInterval=displayScreensaverActive()
+      ? 1000UL : DISPLAY_INTERVAL;
+  if (now - lastDisplayUpdate >= frameInterval) {
     lastDisplayUpdate = now;
     drawCurrentScreen();
   }

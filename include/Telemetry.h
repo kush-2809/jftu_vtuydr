@@ -13,8 +13,3 @@ float    telemetryChipTempC();
 uint32_t telemetryUptimeSeconds();
 uint32_t telemetryCpuFrequencyMHz();
 
-// These return NAN until suitable external measurement hardware is installed.
-float telemetryAcVoltage();
-float telemetryAcCurrent();
-float telemetryEspVoltage();
-float telemetryEspCurrent();

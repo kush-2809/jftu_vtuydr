@@ -2,6 +2,7 @@
 #include "UiState.h"
 #include "SmartTankState.h"
 #include "Theme.h"
+#include "UiTypography.h"
 #include "Management.h"
 #include "FeatureControl.h"
 #include "PumpController.h"
@@ -19,20 +20,23 @@ static void simpleHeader(const char* title) {
   const Theme& t = themeGet();
   canvas.fillSprite(t.bg);
   canvas.fillRect(0, 0, W, 34, t.headerBg);
-  canvas.setTextSize(2);
-  canvas.setTextColor(t.accent, t.headerBg);
-  canvas.setCursor(8, 9);
-  canvas.print(title);
+  uiFontBody();
+  canvas.setTextColor(t.accent,t.headerBg);
+  canvas.setCursor(8,8);
+  canvas.print(uiFitFontText(String(title),W-16));
+  uiFontClassic();
   canvas.fillRect(0, 34, W, 2, t.accent);
 }
 
 static void simpleFooter(const char* hint) {
   const Theme& t = themeGet();
   canvas.fillRect(0, H - 20, W, 20, t.footerBg);
-  canvas.setTextSize(1);
-  canvas.setTextColor(t.fg, t.footerBg);
-  canvas.setCursor(7, H - 13);
-  canvas.print(hint);
+  uiFontBody();
+  if(canvas.textWidth(hint)>W-14)uiFontClassic();
+  canvas.setTextColor(t.fg,t.footerBg);
+  canvas.setCursor(7,H-(canvas.fontHeight()>11?18:13));
+  canvas.print(uiFitFontText(String(hint),W-14));
+  uiFontClassic();
 }
 
 static int clampValue(int value, int lo, int hi) {
@@ -44,10 +48,11 @@ static void labelValue(int y, const char* label, const String& value,
   const int drawY=y-uiScrollOffset();
   if(drawY<38||drawY>H-28)return;
   const Theme& t=themeGet();
-  canvas.setTextSize(1);canvas.setTextColor(t.muted,t.bg);
-  canvas.setCursor(10,drawY);canvas.print(label);
+  uiFontBody();canvas.setTextColor(t.muted,t.bg);
+  canvas.setCursor(10,drawY);canvas.print(uiFitFontText(String(label),112));
   canvas.setTextColor(valueColor?valueColor:t.fg,t.bg);
-  canvas.setCursor(128,drawY);canvas.print(value);
+  canvas.setCursor(128,drawY);canvas.print(uiFitFontText(value,W-136));
+  uiFontClassic();
 }
 
 // ---------------------------------------------------------------------------
@@ -325,8 +330,9 @@ void uiSystemCleanTick() {
     uiPop();
   } else if (action == Page::CleanFactoryReset) {
     const char* namespaces[] = {
-      "tank-config", "alarm-config", "ui", "display-config",
-      "wifi-config", "control-config", "feature-config", "retry-config"
+      "tank-config", "tank-brand", "alarm-config", "ui", "display-config",
+      "wifi-config", "control-config", "feature-config", "retry-config",
+      "portal-auth", "weather-loc"
     };
     for (const char* ns : namespaces) {
       Preferences p;
@@ -343,7 +349,7 @@ void uiSystemCleanTick() {
 void uiSystemCleanDraw() {
   const Theme& t = themeGet();
   simpleHeader(cleanTitle(uiPage()));
-  canvas.setTextSize(1);
+  uiFontBody();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 59);
   if (uiPage() == Page::CleanReboot) canvas.print("Restart Smart Tank controller?");
@@ -361,11 +367,12 @@ void uiSystemCleanDraw() {
   for (int i = 0; i < 2; ++i) {
     int y = 155 + i * 42;
     if (cleanChoice == i) canvas.fillRoundRect(16, y, W - 32, 32, 6, t.selBg);
-    canvas.setTextSize(2);
+    uiFontBody();
     canvas.setTextColor(cleanChoice == i ? t.selFg : t.fg,
                         cleanChoice == i ? t.selBg : t.bg);
-    canvas.setCursor(70, y + 8);
+    canvas.setCursor(70,y+8);
     canvas.print(options[i]);
+    uiFontClassic();
   }
   simpleFooter("ROTATE: CHOOSE  PRESS: CONFIRM  HOLD: BACK");
   canvas.pushSprite(0, 0);
@@ -418,17 +425,17 @@ void uiSystemRetryDraw() {
   const Theme& t = themeGet();
   simpleHeader("SYSTEM RETRY");
   const bool warning = pumpRetryWarningActive();
-  canvas.setTextSize(1);
+  uiFontBody();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 48);
   canvas.print("PUMP RECOVERY STATUS");
-  canvas.setTextSize(2);
+  uiFontBody();
   canvas.setTextColor(warning ? t.err : (autoPumpState == AUTO_RETRY_WAIT ? t.warn : t.ok), t.bg);
   canvas.setCursor(10, 65);
   if (warning && autoPumpState == AUTO_FILLING) canvas.print("RETRY IN PROGRESS");
   else canvas.print(warning ? "NO WATER DETECTED" : autoPumpState == AUTO_RETRY_WAIT ? "RETRY WAIT" : "NO ACTIVE ALERT");
 
-  canvas.setTextSize(1);
+  uiFontBody();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 99);
   canvas.printf("Failed attempts: %u", pumpFailedAttemptCount());
@@ -451,11 +458,11 @@ void uiSystemRetryDraw() {
   const char* fields[] = {"HOUR", "MINUTE", "SAVE TIME", "CLEAR TIME"};
   char value[12];
   snprintf(value, sizeof(value), "%02u:%02u", hh, mm);
-  canvas.setTextSize(3);
+  uiFontLarge();
   canvas.setTextColor(t.fg, t.bg);
   canvas.setCursor(10, 186);
   canvas.print(value);
-  canvas.setTextSize(1);
+  uiFontClassic();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 220);
   canvas.printf("Edit: %s", fields[retryUiLoaded ? retryEditStep : 0]);
@@ -463,7 +470,7 @@ void uiSystemRetryDraw() {
   canvas.print(timeIsValid() ? "Clock: synchronized/valid" : "Clock required: sync NTP first");
   canvas.setCursor(10, 253);
   canvas.setTextColor(warning ? t.err : t.muted, t.bg);
-  canvas.print(warning ? "3 retries failed. Set a time or await retry." : "Manual retry time clears the alert.");
+  canvas.print(warning ? "No water rise. Set time or await retry." : "Manual retry time clears the alert.");
   simpleFooter("ROTATE: EDIT  PRESS: NEXT / ACTION  HOLD: BACK");
   canvas.pushSprite(0, 0);
 }
@@ -551,12 +558,14 @@ void uiAdminTankCapacityDraw() {
 // ---------------------------------------------------------------------------
 static uint8_t thresholdStep = 0;
 static bool thresholdPageLoaded = false;
+static uint32_t thresholdBaseRevision = 0;
 
 void uiAdminThresholdsTick() {
   if (!thresholdPageLoaded) {
     draftAutoOnLevel = pumpAutoOnLevel;
     draftAutoOffLevel = pumpAutoOffLevel;
     thresholdStep = 0;
+    thresholdBaseRevision = tankSettingsRevision();
     thresholdPageLoaded = true;
   }
   const int dir = uiConsumeRotation();
@@ -567,6 +576,15 @@ void uiAdminThresholdsTick() {
     else thresholdStep = (thresholdStep + (dir > 0 ? 1 : 2)) % 3;
   }
   if (!uiConsumePress()) return;
+  if (thresholdBaseRevision != tankSettingsRevision()) {
+    // A portal save happened during this edit; use the newer saved values.
+    draftAutoOnLevel = pumpAutoOnLevel;
+    draftAutoOffLevel = pumpAutoOffLevel;
+    thresholdBaseRevision = tankSettingsRevision();
+    thresholdStep = 0;
+    buzzerBeep(120, buzzerVolume());
+    return;
+  }
   if (thresholdStep < 2) { ++thresholdStep; return; }
   if (draftAutoOffLevel >= draftAutoOnLevel + 1.0f) {
     pumpAutoOnLevel = draftAutoOnLevel;
@@ -606,5 +624,77 @@ void uiAdminThresholdsDraw() {
   canvas.setCursor(10, 207);
   canvas.print("OFF must be at least 1% above ON");
   simpleFooter("ROTATE: EDIT  PRESS: NEXT / SAVE  HOLD: BACK");
+  canvas.pushSprite(0, 0);
+}
+
+
+// ---------------------------------------------------------------------------
+// MANAGEMENT: AUTO THRESHOLDS + MANUAL OVERRIDE DURATION
+// Both are everyday operating settings, not administrator calibration.
+// ---------------------------------------------------------------------------
+void uiManagementThresholdsTick() { uiAdminThresholdsTick(); }
+void uiManagementThresholdsDraw() { uiAdminThresholdsDraw(); }
+
+static uint32_t managementOverrideDraft = 10;
+static bool managementOverrideLoaded = false;
+static uint32_t overrideBaseRevision = 0;
+
+void uiManagementOverrideTick() {
+  if (!managementOverrideLoaded) {
+    managementOverrideDraft = manualOverrideMinutes;
+    overrideBaseRevision = tankSettingsRevision();
+    managementOverrideLoaded = true;
+  }
+  const int dir = uiConsumeRotation();
+  if (uiConsumeLongPress()) {
+    managementOverrideLoaded = false;
+    uiPop();
+    return;
+  }
+  if (dir != 0) {
+    const int next = (int)managementOverrideDraft + dir;
+    managementOverrideDraft = (uint32_t)clampValue(
+        next, (int)MIN_OVERRIDE_MINUTES, (int)MAX_OVERRIDE_MINUTES);
+  }
+  if (uiConsumePress()) {
+    if (overrideBaseRevision != tankSettingsRevision()) {
+      managementOverrideDraft = manualOverrideMinutes;
+      overrideBaseRevision = tankSettingsRevision();
+      buzzerBeep(120, buzzerVolume());
+      return;
+    }
+    manualOverrideMinutes = managementOverrideDraft;
+    draftOverrideMinutes = manualOverrideMinutes;
+    saveTankSettings();
+    buzzerBeep(60, buzzerVolume());
+    managementOverrideLoaded = false;
+    uiPop();
+  }
+}
+
+void uiManagementOverrideDraw() {
+  const Theme& t = themeGet();
+  simpleHeader("MANUAL OVERRIDE");
+  const uint32_t shown = managementOverrideLoaded ?
+      managementOverrideDraft : manualOverrideMinutes;
+  canvas.setTextSize(1);
+  canvas.setTextColor(t.muted, t.bg);
+  canvas.setCursor(10, 52);
+  canvas.print("MAXIMUM MANUAL RUN TIME");
+  canvas.setTextSize(4);
+  canvas.setTextColor(t.accent, t.bg);
+  canvas.setCursor(12, 85);
+  canvas.printf("%lu", (unsigned long)shown);
+  canvas.setTextSize(2);
+  canvas.setTextColor(t.fg, t.bg);
+  canvas.setCursor(111, 101);
+  canvas.print("min");
+  canvas.setTextSize(1);
+  canvas.setTextColor(t.muted, t.bg);
+  canvas.setCursor(10, W > H ? 151 : 161);
+  canvas.print("Allowed: 1 - 120 minutes");
+  canvas.setCursor(10, W > H ? 167 : 184);
+  canvas.print("Pump safety interlocks still apply");
+  simpleFooter("TURN: ADJUST  PRESS: SAVE  HOLD: BACK");
   canvas.pushSprite(0, 0);
 }

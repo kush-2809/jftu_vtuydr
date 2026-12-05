@@ -17,6 +17,14 @@
 // #define REMOTE_TIMEOUT 7000
 
 static SPIClass loraSPI(FSPI);
+uint32_t loraDisconnectCount = 0;
+uint32_t loraReconnectCount = 0;
+uint32_t loraLastValidPacketNumber = 0;
+float loraLastValidDistanceCm = 0.0f;
+uint8_t loraLastPacketKind = 0;
+uint32_t loraLastValidMillis = 0;
+static bool linkWasOnline = false;
+static bool linkHasEverBeenOnline = false;
 
 void initializeLoRa() {
   if (!featureLoraEnabled()) {
@@ -55,11 +63,17 @@ void receiveSensorData() {
   lastRSSI = LoRa.packetRssi();
   lastSNR  = LoRa.packetSnr();
   lastPacketMillis = millis();
+  if (!linkWasOnline) {
+    if (linkHasEverBeenOnline) ++loraReconnectCount;
+    linkHasEverBeenOnline = true;
+    linkWasOnline = true;
+  }
   remoteConnected = true;
   packetsReceived++;
   Serial.print("Received: "); Serial.println(payload);
 
   if (payload == "DIST:ERR") {
+    loraLastPacketKind = 2;
     sensorReadingValid = false;
     waterLevelValid = false;
     sensorErrors++;
@@ -72,14 +86,26 @@ void receiveSensorData() {
     if (endPointer == value.c_str() || *endPointer != '\0' ||
         !isfinite(newDistance) || newDistance <= 0.0f) {
       sensorReadingValid = false; waterLevelValid = false; invalidPackets++;
+      loraLastPacketKind = 3;
       return;
     }
     distanceCm = newDistance;
     sensorReadingValid = true;
     calculateWaterLevel(distanceCm);
+    if (!waterLevelValid) {
+      ++sensorErrors; // Measurement out of calibrated tank/sensor range.
+      loraLastPacketKind = 2;
+      sensorReadingValid = false;
+    } else {
+      loraLastPacketKind = 1;
+      loraLastValidDistanceCm = newDistance;
+      loraLastValidMillis = lastPacketMillis;
+      loraLastValidPacketNumber = packetsReceived;
+    }
     return;
   }
   invalidPackets++;
+  loraLastPacketKind = 3;
   sensorReadingValid = false;
   waterLevelValid = false;
 }
@@ -87,7 +113,14 @@ void receiveSensorData() {
 void updateConnectionStatus() {
   remoteConnected = featureLoraEnabled() && lastPacketMillis != 0 &&
                     millis() - lastPacketMillis < REMOTE_TIMEOUT;
-  if (!remoteConnected) { sensorReadingValid = false; waterLevelValid = false; }
+  if (!remoteConnected) {
+    if (linkWasOnline) {
+      ++loraDisconnectCount;
+      linkWasOnline = false;
+      Serial.printf("[LoRa] Timeout; disconnect count %lu\n", (unsigned long)loraDisconnectCount);
+    }
+    sensorReadingValid = false; waterLevelValid = false;
+  }
 }
 
 void setLoraReceiverEnabled(bool enabled) {
@@ -97,6 +130,8 @@ void setLoraReceiverEnabled(bool enabled) {
     loraInitialized = false;
     remoteConnected = false;
     lastPacketMillis = 0;
+    linkWasOnline = false;
+    linkHasEverBeenOnline = false;
     sensorReadingValid = false;
     waterLevelValid = false;
     Serial.println("LoRa receiver disabled from admin configuration");

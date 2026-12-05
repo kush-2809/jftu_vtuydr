@@ -1,122 +1,156 @@
 #include "DisplayEngine.h"
 #include "Scheduler.h"
+#include "UiState.h"
+#include "SmartTankState.h"
+#include "PumpController.h"
 #include <Preferences.h>
 #include <Arduino.h>
 
 extern void backlightSet(float brightness);
 
-static Preferences prefs;
-static uint16_t timeoutSec = 15;
-static uint8_t dimStep = 10;
-static unsigned long lastActivity = 0;
-static uint8_t currentBrightness = 100;
-static bool dimmed = false;
-static bool sleepBacklightOff = false;
-static unsigned long lastTickMs = 0;
-static const uint8_t BRIGHTNESS_FLOOR = 40;
+namespace {
+Preferences prefs;
+uint16_t timeoutSec=15;
+uint8_t dimStep=10;
+uint32_t lastActivity=0,lastTickMs=0;
+uint8_t currentBrightness=100;
+bool dimmed=false,sleepBacklightOff=false;
+bool saverActive=false,sleepWindowAwake=false;
+bool previouslyAlerted=false;
+constexpr uint8_t BRIGHTNESS_FLOOR=40;
+
+// Only the TFT/backlight goes into standby. Wi-Fi, LoRa, scheduled filling,
+// pump interlocks and telemetry continue running exactly as before.
+void applyBrightness(uint8_t percent) {
+  currentBrightness=percent;
+  dimmed=percent<100;
+  backlightSet(percent/100.0f);
+}
+void showAwake(uint32_t now) {
+  sleepBacklightOff=false;
+  saverActive=false;
+  sleepWindowAwake=inSleepWindow();
+  lastActivity=now;
+  applyBrightness(100);
+  uiGoRoot();
+  lastDisplayUpdate=0; // refresh the regular dashboard immediately
+}
+}
 
 void displayEngineInit() {
-  prefs.begin("display-config", false);
-  timeoutSec = prefs.getUShort("tos", 15);
-  dimStep = prefs.getUChar("dim", 10);
+  prefs.begin("display-config",false);
+  timeoutSec=prefs.getUShort("tos",15);
+  dimStep=prefs.getUChar("dim",10);
   prefs.end();
-  if (dimStep < 10) dimStep = 10;
-  if (dimStep > 20) dimStep = 20;
-  if (timeoutSec > 600) timeoutSec = 600;
-  lastActivity = millis();
-  currentBrightness = 100;
-  dimmed = false;
-  sleepBacklightOff = false;
-  backlightSet(1.0f);
+  if(dimStep<10)dimStep=10;
+  if(dimStep>20)dimStep=20;
+  if(timeoutSec>600)timeoutSec=600;
+  lastActivity=millis();
+  lastTickMs=0;
+  sleepBacklightOff=false;
+  sleepWindowAwake=false;
+  saverActive=false;
+  applyBrightness(100);
 }
-
 void displaySetTimeoutSeconds(uint16_t sec) {
-  timeoutSec = sec > 600 ? 600 : sec;
-  prefs.begin("display-config", false);
-  prefs.putUShort("tos", timeoutSec);
+  timeoutSec=sec>600?600:sec;
+  prefs.begin("display-config",false);
+  prefs.putUShort("tos",timeoutSec);
   prefs.end();
-  if (timeoutSec == 0) displayWake();
+  if(timeoutSec==0&&!inSleepWindow())displayWake();
 }
-uint16_t displayGetTimeoutSeconds() { return timeoutSec; }
-
-void displaySetDimStep(uint8_t percent) {
-  if (percent < 10) percent = 10;
-  if (percent > 20) percent = 20;
-  dimStep = percent;
-  prefs.begin("display-config", false);
-  prefs.putUChar("dim", percent);
+uint16_t displayGetTimeoutSeconds(){return timeoutSec;}
+void displaySetDimStep(uint8_t percent){
+  if(percent<10)percent=10;
+  if(percent>20)percent=20;
+  dimStep=percent;
+  prefs.begin("display-config",false);
+  prefs.putUChar("dim",percent);
   prefs.end();
 }
-uint8_t displayGetDimStep() { return dimStep; }
-bool displayIsDimmed() { return dimmed; }
-uint8_t displayBrightnessPercent() { return currentBrightness; }
-void displayAdjustBrightness(int8_t direction) {
-  int next = currentBrightness + (direction * 10);
-
-  if (next < BRIGHTNESS_FLOOR) next = BRIGHTNESS_FLOOR;
-  if (next > 100) next = 100;
-
-  currentBrightness = next;
-
-  dimmed = currentBrightness < 100;
-  sleepBacklightOff = false;
-
-  lastActivity = millis();
-
-  backlightSet(currentBrightness / 100.0f);
+uint8_t displayGetDimStep(){return dimStep;}
+bool displayIsDimmed(){return dimmed;}
+uint8_t displayBrightnessPercent(){return currentBrightness;}
+bool displayScreensaverActive(){return saverActive;}
+void displayAdjustBrightness(int8_t direction){
+  if(saverActive||sleepBacklightOff)return;
+  int next=currentBrightness+direction*10;
+  if(next<BRIGHTNESS_FLOOR)next=BRIGHTNESS_FLOOR;
+  if(next>100)next=100;
+  saverActive=false;
+  lastActivity=millis();
+  applyBrightness((uint8_t)next);
+}
+void displayWake(){
+  showAwake(millis());
+}
+void displayMarkActivity(){
+  lastActivity=millis();
+}
+// Return true if input was used ONLY to wake the display.
+// Important: first rotation must not simultaneously adjust brightness or menu.
+bool displayHandleWakeInput(){
+  if(!sleepBacklightOff&&!saverActive)return false;
+  showAwake(millis());
+  return true;
 }
 
-void displayWake() {
-  lastActivity = millis();
-  currentBrightness = 100;
-  dimmed = false;
-  sleepBacklightOff = false;
-  backlightSet(1.0f);
-}
-void displayMarkActivity() { lastActivity = millis(); }
+void displayEngineTick(){
+  const uint32_t now=millis();
+  const bool alarm=pumpRetryWarningActive();
+  if (alarm && !previouslyAlerted) {
+    // An actual dry-run stop is an important event. Show the full TFT
+    // dashboard immediately, without waiting for a rotary action.
+    showAwake(now);
+  }
+  previouslyAlerted=alarm;
+  if (alarm && inSleepWindow()) {
+    // Keep the shortage warning and tank visible at a conservative 40%
+    // backlight during scheduled sleep; never turn the warning screen black.
+    if (sleepBacklightOff) showAwake(now);
+    if (currentBrightness != BRIGHTNESS_FLOOR)
+      applyBrightness(BRIGHTNESS_FLOOR);
+    return;
+  }
+  if((uint32_t)(now-lastTickMs)<250)return;
+  lastTickMs=now;
 
-void displayEngineTick() {
-  const unsigned long now = millis();
-  if (now - lastTickMs < 250) return;
-  lastTickMs = now;
-
-  // The sleep window powers down only the TFT backlight. Both ESP32 nodes
-  // continue running their sensing, scheduling and pump safety tasks.
-  if (inSleepWindow()) {
-    if (!sleepBacklightOff) {
-      currentBrightness = 0;
-      dimmed = true;
-      sleepBacklightOff = true;
-      backlightSet(0.0f);
+  if(inSleepWindow()){
+    // Enter the configured sleep window once, then stay dark until an input.
+    // After rotary/button wake, use the ordinary idle timeout to sleep again.
+    const uint32_t awakeMs=(timeoutSec?timeoutSec:15)*1000UL;
+    if(!sleepWindowAwake ||
+       (uint32_t)(now-lastActivity)>=awakeMs){
+      if(!sleepBacklightOff){
+        saverActive=false;
+        sleepBacklightOff=true;
+        sleepWindowAwake=false;
+        applyBrightness(0);
+      }
     }
     return;
   }
-
-  if (sleepBacklightOff) {
-    sleepBacklightOff = false;
-    currentBrightness = 100;
-    dimmed = false;
-    lastActivity = now;
-    backlightSet(1.0f);
+  // Sleep window ended: restore full brightness and dashboard.
+  if(sleepBacklightOff||sleepWindowAwake){
+    showAwake(now);
+    sleepWindowAwake=false;
     return;
   }
+  if(timeoutSec==0)return;
+  if((uint32_t)(now-lastActivity)<(uint32_t)timeoutSec*1000UL)return;
+  if(saverActive)return;
 
-  if (timeoutSec == 0) {
-    if (currentBrightness < 100) {
-      currentBrightness = 100;
-      dimmed = false;
-      backlightSet(1.0f);
-    }
-    return;
+  // Go to the dashboard before automatic dimming, not during sleep.
+  if(uiPage()!=Page::Dashboard)uiGoRoot();
+  if(currentBrightness>BRIGHTNESS_FLOOR){
+    const uint8_t next=currentBrightness>dimStep?
+      (uint8_t)(currentBrightness-dimStep):BRIGHTNESS_FLOOR;
+    applyBrightness(next<BRIGHTNESS_FLOOR?BRIGHTNESS_FLOOR:next);
+  }else {
+    // Never lower the backlight beneath 40% in ordinary inactivity mode:
+    // switch to an informative live clock + tank screensaver instead.
+    saverActive=true;
+    lastDisplayUpdate=0; // show the clock as soon as we reach idle 40%
   }
-
-  if (now - lastActivity < (unsigned long)timeoutSec * 1000UL) return;
-  if (currentBrightness > BRIGHTNESS_FLOOR) {
-    uint8_t next = currentBrightness > dimStep ? currentBrightness - dimStep : BRIGHTNESS_FLOOR;
-    if (next < BRIGHTNESS_FLOOR) next = BRIGHTNESS_FLOOR;
-    currentBrightness = next;
-    backlightSet(currentBrightness / 100.0f);
-    dimmed = currentBrightness < 100;
-    lastActivity = now;
-  }
+  lastActivity=now;
 }

@@ -1,12 +1,13 @@
 #include "UiPages.h"
 #include "UiState.h"
 #include "Theme.h"
+#include "UiTypography.h"
 #include "TimeService.h"
 #include "Scheduler.h"
 #include "DisplayEngine.h"
 #include "SmartTankState.h"
 #include "Buzzer.h"           // ← ADD THIS LINE
-#include "Telemetry.h"        // (from the last drop)
+#include "Telemetry.h"
 #include "WiFiManager.h"
 #include "Management.h"
 #include "FeatureControl.h"
@@ -17,18 +18,21 @@ static void pageHeader(const char* title) {
   const Theme& t = themeGet();
   canvas.fillSprite(t.bg);
   canvas.fillRect(0, 0, W, 30, t.headerBg);
-  canvas.setTextSize(2);
-  canvas.setTextColor(t.accent, t.headerBg);
-  canvas.setCursor(8, 8);
-  canvas.print(title);
+  uiFontBody();
+  canvas.setTextColor(t.accent,t.headerBg);
+  canvas.setCursor(8,7);
+  canvas.print(uiFitFontText(String(title),W-16));
+  uiFontClassic();
 }
 static void pageFooter(const char* hint) {
   const Theme& t = themeGet();
   canvas.fillRect(0, H - 19, W, 19, t.footerBg);
-  canvas.setTextSize(1);
-  canvas.setTextColor(t.fg, t.footerBg);
-  canvas.setCursor(8, H - 13);
-  canvas.print(hint);
+  uiFontBody();
+  if(canvas.textWidth(hint)>W-16)uiFontClassic();
+  canvas.setTextColor(t.fg,t.footerBg);
+  canvas.setCursor(8,H-(canvas.fontHeight()>11?18:13));
+  canvas.print(uiFitFontText(String(hint),W-16));
+  uiFontClassic();
 }
 static int clampI(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
@@ -135,7 +139,7 @@ void uiAlarmSchedulerDraw() {
     int y = schedulerTop + i * schedulerStep;
     bool selected = i == schStep;
     if (selected) canvas.fillRoundRect(8, y - 3, W - 16, 31, 5, t.selBg);
-    canvas.setTextSize(1);
+    uiFontBody();
     canvas.setTextColor(selected ? t.selFg : t.muted, selected ? t.selBg : t.bg);
     canvas.setCursor(14, y + 5);
     canvas.print(labels[i]);
@@ -147,12 +151,12 @@ void uiAlarmSchedulerDraw() {
       case 3: snprintf(val, sizeof(val), "%s", w.enabled ? "ON" : "OFF"); break;
       case 4: snprintf(val, sizeof(val), "PRESS"); break;
     }
-    canvas.setTextSize(2);
+    uiFontBody();
     canvas.setTextColor(selected ? t.selFg : t.accent, selected ? t.selBg : t.bg);
     canvas.setCursor(154, y + 3);
     canvas.print(val);
   }
-  canvas.setTextSize(1);
+  uiFontClassic();
   canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, W > H ? H - 36 : 257);
   canvas.print(W > H ? "Scheduled start; stop at OFF threshold." :
@@ -189,7 +193,7 @@ void uiAlarmSleepDraw() {
   const Theme& t = themeGet();
   SleepWindow& s = sleepWindow();
   pageHeader("SLEEP WINDOW");
-  canvas.setTextSize(1);
+  uiFontBody();
   const char* labels[] = {"Start hour","Start minute","End hour","End minute","Enabled","SAVE"};
   for (int i = 0; i < 6; i++) {
     int y = 42 + i * 28;
@@ -209,6 +213,7 @@ void uiAlarmSleepDraw() {
                         i == sleepStep ? t.selBg : t.bg);
     canvas.setCursor(160, y); canvas.print(val);
   }
+  uiFontClassic();
   pageFooter("ROTATE: EDIT  PRESS: NEXT  HOLD: BACK");
   canvas.pushSprite(0, 0);
 }
@@ -230,13 +235,13 @@ void uiDisplayTimeoutTick() {
 void uiDisplayTimeoutDraw() {
   const Theme& t = themeGet();
   pageHeader("SCREEN TIMEOUT");
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 50); canvas.print("DIMMING STARTS AFTER");
-  canvas.setTextSize(4); canvas.setTextColor(t.accent, t.bg);
+  uiFontLarge(); canvas.setTextColor(t.accent, t.bg);
   canvas.setCursor(10, 75); canvas.printf("%u", toDraft);
-  canvas.setTextSize(2); canvas.setTextColor(t.fg, t.bg);
+  uiFontBody(); canvas.setTextColor(t.fg, t.bg);
   canvas.setCursor(90, 95); canvas.print("s");
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 150); canvas.print("0 = disabled");
   pageFooter("ROTATE: ADJUST  PRESS: SAVE  HOLD: BACK");
   canvas.pushSprite(0, 0);
@@ -259,11 +264,11 @@ void uiDisplayDimTick() {
 void uiDisplayDimDraw() {
   const Theme& t = themeGet();
   pageHeader("DIM STEP");
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 50); canvas.print("BRIGHTNESS DROPS BY");
-  canvas.setTextSize(4); canvas.setTextColor(t.accent, t.bg);
+  uiFontLarge(); canvas.setTextColor(t.accent, t.bg);
   canvas.setCursor(10, 75); canvas.printf("%u%%", dimDraft);
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 140); canvas.print("Minimum brightness: 40%");
   pageFooter("ROTATE: ADJUST  PRESS: SAVE  HOLD: BACK");
   canvas.pushSprite(0, 0);
@@ -290,17 +295,17 @@ void uiDisplayDateTimeDraw() {
   if (!dtEditorActive) {
     const Theme& t = themeGet();
     pageHeader("DATE & TIME");
-    canvas.setTextSize(1);
+    uiFontBody();
     for (int i = 0; i < DT_MENU_COUNT; i++) {
       int y = 50 + i * 34;
       if (i == dtMenuSel) canvas.fillRoundRect(8, y - 2, W - 16, 30, 6, t.selBg);
       canvas.setTextColor(i == dtMenuSel ? t.selFg : t.fg,
                           i == dtMenuSel ? t.selBg : t.bg);
-      canvas.setTextSize(2);
+      uiFontBody();
       canvas.setCursor(16, y + 4);
       canvas.print(dtMenuLabels[i]);
     }
-    canvas.setTextSize(1);
+    uiFontClassic();
     canvas.setTextColor(t.muted, t.bg);
     canvas.setCursor(10, H - 42);
     canvas.printf("Now: %s", timeFormatFull().c_str());
@@ -314,7 +319,7 @@ void uiDisplayDateTimeDraw() {
   // ── editor mode ──
   const Theme& t = themeGet();
   pageHeader("SET DATE & TIME");
-  canvas.setTextSize(1);
+  uiFontBody();
   const char* labels[] = {"Year","Month","Day","Hour","Minute","Second","SAVE"};
   for (int i = 0; i < 7; i++) {
     int y = 40 + i * 20;
@@ -332,7 +337,7 @@ void uiDisplayDateTimeDraw() {
       canvas.setCursor(150, y); canvas.print("PRESS");
     }
   }
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontClassic(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 194);
   canvas.printf("Now: %s", timeFormatFull().c_str());
   pageFooter("ROTATE: EDIT  PRESS: NEXT/SAVE  HOLD: CANCEL");
@@ -432,11 +437,11 @@ void uiDisplayNTPTick() {
 void uiDisplayNTPDraw() {
   const Theme& t = themeGet();
   pageHeader("NTP SERVER");
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontBody(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 45); canvas.print("PRESET SERVER");
-  canvas.setTextSize(2); canvas.setTextColor(t.accent, t.bg);
+  uiFontBody(); canvas.setTextColor(t.accent, t.bg);
   canvas.setCursor(10, 65); canvas.print(ntpPresets[ntpPreset]);
-  canvas.setTextSize(1); canvas.setTextColor(t.muted, t.bg);
+  uiFontClassic(); canvas.setTextColor(t.muted, t.bg);
   canvas.setCursor(10, 110);
   canvas.printf("Active: %s", timeGetNtpServer().c_str());
   canvas.setCursor(10, 130);
@@ -459,8 +464,12 @@ void uiTelemetryDraw() {
   auto row = [&](int y, const char* label, const String& value, uint16_t color) {
     const int drawY=y-scroll;
     if(drawY<37||drawY>H-28)return;
-    canvas.setTextColor(t.muted,t.bg);canvas.setCursor(10,drawY);canvas.print(label);
-    canvas.setTextColor(color,t.bg);canvas.setCursor(132,drawY);canvas.print(value);
+    uiFontBody();
+    canvas.setTextColor(t.muted,t.bg);canvas.setCursor(10,drawY);
+    canvas.print(uiFitFontText(String(label),W>H?118:112));
+    canvas.setTextColor(color,t.bg);canvas.setCursor(132,drawY);
+    canvas.print(uiFitFontText(value,W-139));
+    uiFontClassic();
   };
 
   const int8_t cpu = telemetryCpuPercent();
@@ -482,23 +491,7 @@ void uiTelemetryDraw() {
   row(151, "PSRAM total", psramTotal ? String(psramTotal) + " KB" : "Not detected", t.fg);
   row(169, "Uptime", String(uptime / 3600) + "h " + String((uptime / 60) % 60) + "m", t.fg);
 
-  const int dividerY=190-scroll,sectionY=201-scroll;
-  if(dividerY>=37&&dividerY<=H-28)canvas.drawFastHLine(8,dividerY,W-16,t.muted);
-  if(sectionY>=37&&sectionY<=H-28){
-    canvas.setTextColor(t.accent,t.bg);canvas.setCursor(10,sectionY);
-    canvas.print("ELECTRICAL MEASUREMENTS");
-  }
-  const bool acVoltageReady = isfinite(telemetryAcVoltage());
-  const bool acCurrentReady = isfinite(telemetryAcCurrent());
-  const bool espVoltageReady = isfinite(telemetryEspVoltage());
-  const bool espCurrentReady = isfinite(telemetryEspCurrent());
-  row(220, "AC voltage", acVoltageReady ? String(telemetryAcVoltage(), 1) + " V" : "Sensor not fitted", t.warn);
-  row(237, "AC current", acCurrentReady ? String(telemetryAcCurrent(), 2) + " A" : "Sensor not fitted", t.warn);
-  row(254, "ESP V / A", (espVoltageReady && espCurrentReady)
-       ? String(telemetryEspVoltage(), 2) + " V / " + String(telemetryEspCurrent(), 2) + " A"
-       : "Sensor not fitted", t.warn);
-
-  uiDrawScrollIndicator(262-(H-26));
+  uiDrawScrollIndicator(190-(H-26));
   pageFooter("ROTATE: SCROLL  HOLD: BACK");
   canvas.pushSprite(0, 0);
 }
@@ -506,5 +499,5 @@ void uiTelemetryDraw() {
 void uiTelemetryTick() {
   if(uiConsumeLongPress()){uiPop();return;}
   const int dir=uiConsumeRotation();uiConsumePress();
-  if(dir)uiScrollBy(dir,262-(H-26));
+  if(dir)uiScrollBy(dir,190-(H-26));
 }

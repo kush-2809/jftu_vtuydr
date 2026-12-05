@@ -27,6 +27,7 @@ void initializeEncoder() {
 }
 
 void updateEncoder() {
+  static bool suppressWakeClick=false;
   int clk = digitalRead(ENC_CLK);
   int dt  = digitalRead(ENC_DT);
   int currentState = (clk << 1) | dt;
@@ -37,23 +38,19 @@ void updateEncoder() {
   if (encoderSteps >= 4) {
   encoderSteps = 0;
 
-  if (uiPage() == Page::Dashboard)
+  if (!displayHandleWakeInput()) {
     displayMarkActivity();
-  else
-    displayWake();
-
-  handleEncoderRotation(1);
+    handleEncoderRotation(1);
+  }
 }
 
 if (encoderSteps <= -4) {
   encoderSteps = 0;
 
-  if (uiPage() == Page::Dashboard)
+  if (!displayHandleWakeInput()) {
     displayMarkActivity();
-  else
-    displayWake();
-
-  handleEncoderRotation(-1);
+    handleEncoderRotation(-1);
+  }
 }
 
   unsigned long now = millis();
@@ -63,13 +60,20 @@ if (encoderSteps <= -4) {
   if (now - lastDebounceTime >= BUTTON_DEBOUNCE) {
     if (reading != stableButtonState) {
       stableButtonState = reading;
-      displayWake();
-      if (stableButtonState == LOW) { buttonDownAt = now; longPressHandled = false; }
-      else if (!longPressHandled)   { handleShortPress(); }
+      if (stableButtonState == LOW) {
+        // The wake press is consumed; it must NOT open a menu or toggle a pump.
+        suppressWakeClick=displayHandleWakeInput();
+        buttonDownAt=now;
+        longPressHandled=false;
+        if (!suppressWakeClick) displayMarkActivity();
+      } else {
+        if (!suppressWakeClick && !longPressHandled) handleShortPress();
+        suppressWakeClick=false;
+      }
     }
   }
 
-  if (stableButtonState == LOW && !longPressHandled &&
+  if (stableButtonState == LOW && !suppressWakeClick && !longPressHandled &&
       now - buttonDownAt >= LONG_PRESS_TIME) {
     longPressHandled = true;
     handleLongPress();

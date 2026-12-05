@@ -89,6 +89,14 @@ extern uint32_t packetsReceived;
 extern uint32_t sensorErrors;
 extern uint32_t invalidPackets;
 extern unsigned long lastPacketMillis;
+// Runtime diagnostic snapshots/counters only; NOT an event log or flash storage.
+extern uint32_t loraDisconnectCount;
+extern uint32_t loraReconnectCount;
+extern uint32_t loraLastValidPacketNumber;
+extern float loraLastValidDistanceCm;
+extern uint8_t loraLastPacketKind; // 0 none, 1 valid, 2 sensor error, 3 malformed
+extern uint32_t loraLastValidMillis;
+
 extern unsigned long lastDisplayUpdate;
 
 // ==========================================

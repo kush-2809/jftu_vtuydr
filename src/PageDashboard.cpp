@@ -114,6 +114,7 @@ void drawWeatherIcon(int x,int y,int code,const Theme& t) {
     canvas.drawFastHLine(x-8,y+11,17,t.muted);
 }
 const char* pumpLabel() {
+  if (pumpManualRetryPending()) return pumpManualRetryTrialActive() ? "MANUAL TEST" : "MANUAL RETRY";
   if (manualOverrideActive) return "MANUAL RUN";
   if (autoPumpState == AUTO_FILLING)
     return alarmFillSessionActive() ? "SCHEDULE FILL" : "AUTO FILL";
@@ -136,6 +137,7 @@ String manualCountdown() {
   return String(value);
 }
 String retryLabel(bool compact) {
+  if (pumpManualRetryTrialActive()) return "CHECKING WATER";
   if (autoPumpState == AUTO_FILLING) return "RETRY RUNNING";
   if (autoPumpState != AUTO_RETRY_WAIT) return "CHECK WATER SUPPLY";
   const uint32_t seconds = pumpRetryRemainingSeconds();

@@ -408,19 +408,14 @@ async function request(url,method,body){
 
 // Both tank graphics use the S3 measurement; invalid LoRa data never looks
 // like a live reading. No animation is used to invent a water level.
-let lastMeasuredLevel=null;
-let lastMeasuredVolume=null;
 function updateLiveTank(d){
- const healthy=Boolean(d.sensorConnected&&d.sensorValid&&d.levelValid&&Number.isFinite(Number(d.level)));
- if(healthy){
-  lastMeasuredLevel=Math.max(0,Math.min(100,Number(d.level)));
-  lastMeasuredVolume=Number(d.volume);
- }
- const pct=lastMeasuredLevel;
+ const healthy=Boolean(d.sensorConnected&&d.sensorValid&&d.levelValid&&
+   Number.isFinite(Number(d.level))&&Number.isFinite(Number(d.volume)));
+ const pct=healthy?Math.max(0,Math.min(100,Number(d.level))):null;
  $("liveWater").style.setProperty("--fill",(pct===null?0:pct)+"%");
  $("overviewTank").classList.toggle("tank-unavailable",!healthy);
  $("tankLinkState").textContent=healthy?"Live LoRa measurement":
-   pct===null?"Sensor offline · level unavailable":"Sensor offline · LAST KNOWN level";
+   "No live LoRa reading · level unavailable";
  $("tankCountText").textContent=(Number(d.tankCount)||1)+" connected tank(s) · "+Number(d.capacity).toLocaleString()+" L configured total";
  $("settingsWater").style.setProperty("--fill",(pct===null?0:pct)+"%");
  $("thresholdTank").classList.toggle("tank-unavailable",!healthy);
@@ -619,11 +614,11 @@ async function refresh(){
     }
     updateLiveTank(d);
     const fresh=Boolean(d.sensorConnected&&d.sensorValid&&d.levelValid);
-    $("level").textContent=lastMeasuredLevel===null?"--%":
-       lastMeasuredLevel.toFixed(1)+"%"+(fresh?"":" (LAST)");
-    $("volume").textContent=lastMeasuredVolume===null?"Level unavailable":
-       lastMeasuredVolume.toFixed(0)+" / "+Number(d.capacity).toFixed(0)+" L"+
-       (fresh?"":" · last known");
+    $("level").textContent=fresh&&Number.isFinite(Number(d.level))?
+       Number(d.level).toFixed(1)+"%":"--%";
+    $("volume").textContent=fresh&&Number.isFinite(Number(d.volume))?
+       Number(d.volume).toFixed(0)+" / "+Number(d.capacity).toFixed(0)+" L":
+       "No live reading";
     $("pump").textContent=d.pumpOn?"ON":"OFF";$("pumpmode").textContent=d.override?"Manual override":d.autoState;
     $("riseCounter").textContent=Number(d.noRiseSeconds)>0?"Water-rise check in "+fmt(d.noRiseSeconds):d.retryWarning?"Water supply alert active":"Rise detection standby";
     updateManualCountdown(d);
@@ -670,8 +665,11 @@ async function refresh(){
     }
   }catch(err){
     $("net").textContent="Connection lost";
-    lastMeasuredLevel=null;
     $("overviewTank").classList.add("tank-unavailable");
+    $("thresholdTank").classList.add("tank-unavailable");
+    $("level").textContent="--%";
+    $("volume").textContent="No live reading";
+    $("distance").textContent="Sensor data unavailable";
     $("liveWater").style.setProperty("--fill","0%");
     $("settingsWater").style.setProperty("--fill","0%");
     $("tankLinkState").textContent="Controller connection lost · water level unavailable";

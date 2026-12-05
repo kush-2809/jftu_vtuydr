@@ -622,7 +622,7 @@ void updateAutomaticPumpController() {
         Serial.println("Water rise confirmed");
       }
       if (!dryRunTestActive() && !fillingConfirmed &&
-          now - pumpStartedAt >= NO_RISE_TIMEOUT_MS) {
+          now - pumpStartedAt >= activeRiseTimeoutMs) {
         stopAutomaticFilling("no water rise within configured timeout", true);
       }
       break;

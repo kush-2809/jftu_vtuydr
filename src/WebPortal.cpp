@@ -403,6 +403,8 @@ void handleSystemAction() {
     packetsReceived=0;
     sensorErrors=0;
     invalidPackets=0;
+    loraAuthFailures=0;
+    loraReplayDrops=0;
     loraDisconnectCount=0;
     loraReconnectCount=0;
     loraLastValidPacketNumber=0;

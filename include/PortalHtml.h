@@ -332,6 +332,25 @@ main{height:100vh;height:100dvh;max-width:1220px;padding:14px 22px 0;display:fle
 <button type="submit">Save tank configuration</button><div id="settingsmsg" class="message" role="status"></div>
 </form></div>
 <div class="panel" style="margin-bottom:14px">
+<div class="eyebrow">ADMIN ONLY · AUTHENTICATED RADIO</div>
+<h2>LoRa encrypted pairing</h2>
+<p class="muted">Only authenticated AES-256-GCM telemetry is accepted. Each controller/remote pair uses a different 256-bit key and a fresh challenge session. Plaintext DIST packets are rejected.</p>
+<div class="help" id="securePairState">Checking encrypted radio configuration...</div>
+<div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px">
+<div class="help"><small>Authentication failures</small><div class="value" id="secureAuthFailures">--</div></div>
+<div class="help"><small>Rejected replay packets</small><div class="value" id="secureReplayDrops">--</div></div>
+</div>
+<div class="help">
+<strong>First-time pairing (physical USB only)</strong>
+<p>1. Connect the S3 USB Serial Monitor at 115200 baud and send <code>PAIR NEW</code> with a newline.</p>
+<p>2. Copy the 64-character secret shown on that USB console. Never paste it into this web page or share it online.</p>
+<p>3. Connect the matching remote ESP32 over USB and send <code>PAIR SET &lt;64-character-key&gt;</code>.</p>
+<p>4. Both Serial Monitors should show the same key fingerprint. Telemetry will resume automatically after an authenticated radio challenge.</p>
+<p>To replace a remote, reprovision the desired matching remote using the controller's original key. For a full rotation, use <code>PAIR NEW</code> on the S3 and re-provision its intended remote. Use <code>PAIR STATUS</code> on either USB console to check the fingerprint.</p>
+</div>
+<small>For security, pairing secrets are never shown or accepted by the HTTP portal. Updating firmware does not erase existing NVS pairing keys unless you explicitly factory reset.</small>
+</div>
+<div class="panel" style="margin-bottom:14px">
 <div class="eyebrow">ADMIN ONLY · LIVE SESSION</div>
 <h2>LoRa &amp; ultrasonic diagnostics</h2>
 <p class="muted">Live counters come from the ESP32-S3. The event timeline is kept only in this browser tab, while Configuration is open; it is not recorded on the controller. Times are shown using your browser clock.</p>
@@ -514,7 +533,7 @@ function showPage(id){
  if(id==="network")loadNetwork().catch(()=>{});
  if(id==="location")loadLocation().catch(()=>{});
  if(id==="system")loadSystemInfo();
- if(id==="configuration"){loadDryRunTest();loadPumpPolicy();pollRadioDiagnostics();}
+ if(id==="configuration"){loadDryRunTest();loadPumpPolicy();loadSecurePairing();pollRadioDiagnostics();}
  else {radioPrevious=null;}
 }
 async function switchPage(id){
@@ -897,6 +916,17 @@ $("brandingForm").onsubmit=async e=>{
   brandingDirty=false;await refresh();
  }catch(err){$("brandingMsg").textContent="Save failed: "+err.message;}
 };
+async function loadSecurePairing(){
+ if(!adminActive)return;
+ try{
+  const d=await request("/api/admin/lora-security");
+  $("securePairState").textContent=d.paired?
+   "ENCRYPTED PAIR ACTIVE · Fingerprint: "+d.fingerprint:
+   "UNPAIRED · No sensor messages accepted. Provision both boards via USB.";
+  $("secureAuthFailures").textContent=String(d.authFailures);
+  $("secureReplayDrops").textContent=String(d.replayDrops);
+ }catch(err){$("securePairState").textContent="Cannot read pairing state: "+err.message;}
+}
 // Browser-only session timeline; no localStorage and no server-side event log.
 let radioPrevious=null,radioPolling=false;
 let radioLocalLines=0;
@@ -968,6 +998,7 @@ $("radioClearLocal").onclick=()=>{
  radioLogLine("Browser timeline cleared; controller counters unchanged.");
 };
 setInterval(pollRadioDiagnostics,1000);
+setInterval(()=>{if(adminActive&&!document.hidden&&$("configuration").classList.contains("active"))loadSecurePairing();},5000);
 let pumpPolicyDirty=false;
 async function loadPumpPolicy(force=false){
  if(!adminActive || (pumpPolicyDirty&&!force))return;

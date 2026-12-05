@@ -107,7 +107,7 @@ void miniTank(int x, int y, int w, int h, uint16_t ink,
   const int innerW = w - 10, innerH = h - 16;
   canvas.fillRoundRect(x + w / 2 - 12, y, 24, 7, 2, ink);
   canvas.drawRoundRect(x, top, w, h - 7, 7, ink);
-  if (tankValid()) {
+  if (tankValid() || loraLastValidPacketNumber > 0) {
     const int pct = constrain((int)roundf(waterLevelPercent), 0, 100);
     const int levelH = innerH * pct / 100;
     if (levelH > 0) {
@@ -213,13 +213,13 @@ void drawWide(const Theme& t, const WeatherSnapshot& weather, const String& date
   miniTank(split + 10, 145, 43, 76, ink, t.tankWater, bg);
   canvas.setFont(&fonts::Font4);
   char pct[16];
-  if (tankValid()) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
+  if (tankValid() || loraLastValidPacketNumber > 0) snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
   else snprintf(pct, sizeof(pct), "--%%");
   fitted(split + 59, 151, pct, W - split - 64, ink, bg);
   canvas.setFont(&fonts::Font2);
   fitted(split + 59, 184, "TANK", W - split - 64, subdued, bg);
   char volume[36];
-  if (tankValid()) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
+  if (tankValid() || loraLastValidPacketNumber > 0) snprintf(volume, sizeof(volume), "%.0f/%.0f L",
                            waterVolumeLitres, tankCapacityLitres);
   else snprintf(volume, sizeof(volume), "SENSOR WAIT");
   fitted(split + 59, 206, volume, W - split - 64,
@@ -280,5 +280,22 @@ void drawClockTankScreensaver() {
   }
   if (W > H) drawWide(theme, weather, date);
   else drawTall(theme, weather, date);
+  if (pumpRetryWarningActive()) {
+    // Persistent warning strip: never obscure the tank or clock.
+    const int barY = H - 19;
+    canvas.fillRoundRect(5, barY, W - 10, 18, 4, theme.err);
+    canvas.setFont(&fonts::Font2);
+    canvas.setTextSize(1);
+    String line = "NO WATER  ";
+    if (pumpRetryAwaitingUserTime()) line += "SET RETRY TIME";
+    else if (autoPumpState == AUTO_RETRY_WAIT) {
+      uint32_t sec = pumpRetryRemainingSeconds();
+      char b[22];
+      snprintf(b, sizeof(b), "NEXT %02lu:%02lu",
+         (unsigned long)(sec / 60), (unsigned long)(sec % 60));
+      line += b;
+    } else line += "RETRY IN PROGRESS";
+    fitted(11, barY + 2, line, W - 22, theme.accentText, theme.err);
+  }
   canvas.pushSprite(0, 0);
 }

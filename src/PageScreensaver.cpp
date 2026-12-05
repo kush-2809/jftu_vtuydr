@@ -294,7 +294,7 @@ void drawClockTankScreensaver() {
       snprintf(b, sizeof(b), "NEXT %02lu:%02lu",
          (unsigned long)(sec / 60), (unsigned long)(sec % 60));
       line += b;
-    } else line += "RETRY IN PROGRESS";
+    } else line += autoPumpState == AUTO_FILLING ? "RETRY RUNNING" : "CHECK WATER";
     fitted(11, barY + 2, line, W - 22, theme.accentText, theme.err);
   }
   canvas.pushSprite(0, 0);

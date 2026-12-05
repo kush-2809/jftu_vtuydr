@@ -215,7 +215,7 @@ void drawPortrait(const Theme& t, const WeatherSnapshot& weather) {
   text(18, 104, "LIVE WATER LEVEL", 1, t.muted, t.panel);
   drawWaterTank(23, 120, 75, 103, t);
   text(111, 128, "WATER LEVEL", 1, t.muted, t.panel);
-  if (sensorOnline()) {
+  if (sensorOnline() || loraLastValidPacketNumber > 0) {
     char percent[16]; snprintf(percent, sizeof(percent), "%.0f%%", waterLevelPercent);
     text(108, 147, percent, 3, t.fg, t.panel);
     char litres[30];
@@ -246,7 +246,7 @@ void drawLandscape(const Theme& t, const WeatherSnapshot& weather) {
   card(8, 46, 154, 134, t);
   text(18, 55, "LIVE WATER LEVEL", 1, t.muted, t.panel);
   drawWaterTank(20, 68, 66, 101, t);
-  if (sensorOnline()) {
+  if (sensorOnline() || loraLastValidPacketNumber > 0) {
     char pct[16]; snprintf(pct, sizeof(pct), "%.0f%%", waterLevelPercent);
     text(94, 85, pct, 2, t.fg, t.panel);
     char litres[20]; snprintf(litres, sizeof(litres), "%.0f L", waterVolumeLitres);

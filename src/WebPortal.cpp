@@ -79,6 +79,8 @@ void handleStatus() {
   json += ",\"override\":" + String(manualOverrideActive ? "true" : "false");
   json += ",\"overrideMinutes\":" + String(manualOverrideMinutes);
   json += ",\"manualRemainingSeconds\":" + String(manualOverrideRemainingSeconds());
+  json += ",\"manualRetryPending\":" + String(pumpManualRetryPending() ? "true" : "false");
+  json += ",\"manualRetryTrial\":" + String(pumpManualRetryTrialActive() ? "true" : "false");
   json += ",\"manualAllowed\":" + String(managementAllowsManual() ? "true" : "false");
   json += ",\"ssrEnabled\":" + String(featureSsrEnabled() ? "true" : "false");
   json += ",\"managementMode\":\"" + String(managementModeName(managementMode())) + "\"";
@@ -127,6 +129,9 @@ void handlePumpStart() {
   if (manualOverrideActive) {
     sendMessage(200, "Manual pump already running."); return;
   }
+  if (pumpManualRetryPending()) {
+    sendMessage(409, "Manual dry-run retry is pending. Use Stop to cancel and start a new manual session."); return;
+  }
   if (!managementAllowsManual()) {
     sendMessage(409, "Manual mode disabled. On TFT: Management > Operating Mode > Auto + manual or All functions."); return;
   }
@@ -154,11 +159,11 @@ void handlePumpStart() {
 
 void handlePumpStop() {
   if (!localPumpActionAllowed()) return;
-  if (!manualOverrideActive) {
+  if (!manualOverrideActive && !pumpManualRetryPending()) {
     sendMessage(409, "No manual override active. Automatic filling is unaffected."); return;
   }
   stopManualOverride("web dashboard stop");
-  sendMessage(200, "Manual override stopped.");
+  sendMessage(200, "Manual run and any pending manual retries cancelled.");
 }
 
 void handleAutoMode() {

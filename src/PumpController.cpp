@@ -16,15 +16,13 @@
 
 static const unsigned long TOUCH_DEBOUNCE_MS = 50;
 static const float MIN_CONFIRMED_RISE_PERCENT = 1.0f;
-static const unsigned long NO_RISE_TIMEOUT_MS = 15UL * 60UL * 1000UL;
+static uint16_t noRiseMinutes = 15;
 static const unsigned long MAX_PUMP_RUNTIME_MS = 60UL * 60UL * 1000UL;
-static const unsigned long RETRY_INTERVALS_MS[] = {
-  15UL * 60UL * 1000UL,
-  30UL * 60UL * 1000UL,
-  60UL * 60UL * 1000UL
-};
-static const uint8_t RETRY_INTERVAL_COUNT =
-    sizeof(RETRY_INTERVALS_MS) / sizeof(RETRY_INTERVALS_MS[0]);
+static uint16_t retryMinutes[4] = {15, 30, 60, 90};
+static constexpr uint8_t RETRY_INTERVAL_COUNT = 3;
+static constexpr uint16_t MIN_NO_RISE_MINUTES = 1;
+static constexpr uint16_t MAX_NO_RISE_MINUTES = 60;
+static constexpr uint16_t MAX_RETRY_MINUTES = 1440;
 static const unsigned long RETRY_WARNING_BEEP_MS = 10UL * 60UL * 1000UL;
 
 static bool alarmFillActive = false;
@@ -70,6 +68,56 @@ void dryRunTestSetEnabled(bool enabled) {
   dryRunTestStartedAt = millis();
   Serial.printf("[SAFETY] Dry-run test bypass %s (max 60 minutes, RAM only)\n",
                 enabled ? "ENABLED" : "DISABLED");
+}
+
+// Persisted administrator policy. Minutes are bounded to avoid overflow.
+uint16_t pumpNoRiseMinutes() { return noRiseMinutes; }
+uint16_t pumpRetryDelayMinutes(uint8_t slot) {
+  return retryMinutes[slot < 4 ? slot : 3];
+}
+bool pumpSaveSafetyPolicy(uint16_t noRise, uint16_t first,
+                          uint16_t second, uint16_t third, uint16_t later) {
+  if (noRise < MIN_NO_RISE_MINUTES || noRise > MAX_NO_RISE_MINUTES ||
+      first < 1 || second < 1 || third < 1 || later < 1 ||
+      first > MAX_RETRY_MINUTES || second > MAX_RETRY_MINUTES ||
+      third > MAX_RETRY_MINUTES || later > MAX_RETRY_MINUTES) return false;
+  Preferences p;
+  if (!p.begin("pump-safety", false)) return false;
+  p.putUShort("rise", noRise);
+  p.putUShort("r1", first);
+  p.putUShort("r2", second);
+  p.putUShort("r3", third);
+  p.putUShort("later", later);
+  const bool saved = p.getUShort("rise", 0) == noRise &&
+                     p.getUShort("r1", 0) == first &&
+                     p.getUShort("r2", 0) == second &&
+                     p.getUShort("r3", 0) == third &&
+                     p.getUShort("later", 0) == later;
+  p.end();
+  if (!saved) return false;
+  noRiseMinutes = noRise;
+  retryMinutes[0] = first;
+  retryMinutes[1] = second;
+  retryMinutes[2] = third;
+  retryMinutes[3] = later;
+  // Current fill/retry uses its previously established deadline.
+  return true;
+}
+static void loadSafetyPolicy() {
+  Preferences p;
+  if (!p.begin("pump-safety", true)) return;
+  uint16_t rise = p.getUShort("rise", 15);
+  uint16_t times[4] = {p.getUShort("r1",15),p.getUShort("r2",30),
+                       p.getUShort("r3",60),p.getUShort("later",90)};
+  p.end();
+  if (rise >= MIN_NO_RISE_MINUTES && rise <= MAX_NO_RISE_MINUTES)
+    noRiseMinutes = rise;
+  for (uint8_t i=0; i<4; ++i)
+    if (times[i]>=1 && times[i]<=MAX_RETRY_MINUTES)
+      retryMinutes[i] = times[i];
+}
+static uint32_t noRiseTimeoutMs() {
+  return (uint32_t)noRiseMinutes * 60000UL;
 }
 
 static time_t calculateNextRetryTarget() {
@@ -136,6 +184,7 @@ void setOverridePendingOn(bool on) {
 }
 
 void initializeManualPump() {
+  loadSafetyPolicy();
   pinMode(SSR_PIN, OUTPUT);
   drivePumpOutput(false);
 
@@ -158,8 +207,7 @@ void initializeManualPump() {
   if (manualRetryMinute > 59) manualRetryMinute = 0;
   if (failedAttempts > 0 || waterSupplyAlarmLatched) {
     // Reset the millis deadline on reboot, never skip the three-retry limit.
-    retryAt = failedAttempts <= RETRY_INTERVAL_COUNT
-        ? millis() + getRetryInterval() : 0;
+    retryAt = millis() + getRetryInterval();
     autoPumpState = AUTO_RETRY_WAIT;
   }
   manualRetryTarget = 0;
@@ -226,8 +274,8 @@ void handleManualPumpTouch() {
 // ==========================================
 unsigned long getRetryInterval() {
   const uint8_t index = failedAttempts ? failedAttempts - 1 : 0;
-  return RETRY_INTERVALS_MS[index < RETRY_INTERVAL_COUNT ?
-                            index : RETRY_INTERVAL_COUNT - 1];
+  return (unsigned long)retryMinutes[index < RETRY_INTERVAL_COUNT ?
+            index : RETRY_INTERVAL_COUNT] * 60000UL;
 }
 
 bool alarmFillSessionActive() { return alarmFillActive; }
@@ -237,14 +285,11 @@ uint8_t pumpRetryManualHour() { return manualRetryHour; }
 uint8_t pumpRetryManualMinute() { return manualRetryMinute; }
 
 bool pumpRetryWarningActive() { return waterSupplyAlarmLatched; }
-bool pumpRetryAwaitingUserTime() {
-  return waterSupplyAlarmLatched && failedAttempts >= 4 &&
-         !manualRetryEnabled && autoPumpState == AUTO_RETRY_WAIT;
-}
+bool pumpRetryAwaitingUserTime() { return false; } // fallback interval is configured
 
 uint32_t pumpRetryRemainingSeconds() {
   if (autoPumpState != AUTO_RETRY_WAIT) return 0;
-  if (failedAttempts >= 4 && !manualRetryEnabled) return 0;
+
   if (failedAttempts >= 4 && manualRetryEnabled) {
     if (!timeIsValid()) return 0;
     if (manualRetryTarget == 0) manualRetryTarget = calculateNextRetryTarget();
@@ -280,8 +325,7 @@ void pumpRetryClearManualTime() {
   manualRetryEnabled = false;
   manualRetryAttemptActive = false;
   manualRetryTarget = 0;
-  if (autoPumpState == AUTO_RETRY_WAIT && failedAttempts > 0 &&
-      failedAttempts <= RETRY_INTERVAL_COUNT) {
+  if (autoPumpState == AUTO_RETRY_WAIT && failedAttempts > 0) {
     const unsigned long interval = getRetryInterval();
     retryAt = millis() + interval;
     retryTargetEpoch = timeIsValid()
@@ -348,18 +392,13 @@ void stopAutomaticFilling(const char* reason, bool scheduleRetry) {
     waterSupplyAlarmLatched = true;
     if (failedAttempts < 250) ++failedAttempts;
     autoPumpState = AUTO_RETRY_WAIT;
-    if (failedAttempts <= RETRY_INTERVAL_COUNT) {
+    {
       const unsigned long interval = getRetryInterval();
       retryAt = millis() + interval;
       retryTargetEpoch = timeIsValid()
           ? nowLocal() + (time_t)(interval / 1000UL) : 0;
-      Serial.printf("Dry-run retry %u/3 in %lu minutes\n",
+      Serial.printf("Dry-run retry stage %u in %lu minutes\n",
                     failedAttempts, interval / 60000UL);
-    } else {
-      retryAt = 0;
-      retryTargetEpoch = 0;
-      manualRetryTarget = 0;
-      Serial.println("Three timed retries exhausted; waiting for user retry time");
     }
     persistRetryRuntime();
   } else {
@@ -451,7 +490,7 @@ void updateAutomaticPumpController() {
       manualRiseConfirmed = true;
     }
     if (!dryRunTestActive() && !manualRiseConfirmed &&
-        millis() - manualOverrideStartedAt >= NO_RISE_TIMEOUT_MS) {
+        millis() - manualOverrideStartedAt >= noRiseTimeoutMs()) {
       stopManualOverride("no water rise during manual override");
       return;
     }
@@ -562,7 +601,7 @@ void updateAutomaticPumpController() {
       }
       if (!dryRunTestActive() && !fillingConfirmed &&
           now - pumpStartedAt >= NO_RISE_TIMEOUT_MS) {
-        stopAutomaticFilling("no water rise within 15 minutes", true);
+        stopAutomaticFilling("no water rise within configured timeout", true);
       }
       break;
 
@@ -578,22 +617,19 @@ void updateAutomaticPumpController() {
         // warning latched until water rise is confirmed or alert reset.
         break;
       }
-      if (failedAttempts <= RETRY_INTERVAL_COUNT) {
-        bool retryDue = (long)(now - retryAt) >= 0;
-        if (retryTargetEpoch > 0 && timeIsValid())
-          retryDue = nowLocal() >= retryTargetEpoch;
-        if (retryDue) startAutomaticFilling("timed dry-run retry");
-      } else if (manualRetryEnabled && timeIsValid()) {
-        if (manualRetryTarget == 0)
-          manualRetryTarget = calculateNextRetryTarget();
+      if (failedAttempts >= 4 && manualRetryEnabled) {
+        if (!timeIsValid()) break; // No unverified wall-clock retry.
+        if (manualRetryTarget == 0) manualRetryTarget = calculateNextRetryTarget();
         if (manualRetryTarget > 0 && nowLocal() >= manualRetryTarget) {
-          // Preserve the user schedule: if this fails again, wait until
-          // the next scheduled day rather than automatically cycling.
           manualRetryTarget = calculateNextRetryTarget();
           startAutomaticFilling("user-scheduled retry");
         }
+      } else {
+        bool retryDue = (long)(now - retryAt) >= 0;
+        if (retryTargetEpoch > 0 && timeIsValid())
+          retryDue = nowLocal() >= retryTargetEpoch;
+        if (retryDue) startAutomaticFilling("configured interval retry");
       }
-      // Without a valid clock/scheduled time, fail safe and wait.
       break;
     }
 

@@ -91,7 +91,6 @@ static void provision(const String& command) {
     memcpy(pairKey,proposed,sizeof(proposed));
     memset(proposed,0,sizeof(proposed));
     paired=true;sessionReady=false;sequence=0;
-    SecureLoRa::randomBytes(bootIdentity,sizeof(bootIdentity));
     Serial.println("[PAIR] Remote paired. Fingerprint: "+SecureLoRa::fingerprint(pairKey));
     Serial.println("[PAIR] Waiting for authenticated challenge from controller");
   }else if(command.startsWith("PAIR")) {
@@ -127,9 +126,9 @@ static void pollChallenge() {
   }
   if(!sessionReady || memcmp(next,sessionChallenge,sizeof(next))!=0) {
     memcpy(sessionChallenge,next,sizeof(next));
-    // Every accepted NEW challenge receives a new random remote identity.
-    // This prevents AES-GCM nonce/key reuse even if a previously seen
-    // controller challenge is replayed against this remote.
+    // Each accepted NEW challenge consumes a never-reused NVS session ID.
+    // This prevents AES-GCM key/nonce reuse even if an old authenticated
+    // controller challenge is replayed against the remote.
     if(!rotateSessionId()) {
       sessionReady=false;
       Serial.println("[LoRa SEC] NVS session reservation failed: radio TX blocked");
@@ -174,7 +173,7 @@ static void measureAndTransmit() {
   }
   if(!radioReady || !paired || !sessionReady) return;
   // The AES-256-GCM key is derived from the USB secret + controller
-  // challenge + this boot's independent random ID; counter is per session.
+  // challenge + a never-reused NVS session ID; counter is per session.
   if(sequence==UINT32_MAX) {
     sessionReady=false;
     Serial.println("[LoRa SEC] Sequence exhausted; awaiting new challenge");

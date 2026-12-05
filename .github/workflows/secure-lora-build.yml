@@ -1,0 +1,25 @@
+name: SmartTank secure LoRa builds
+
+on:
+  push:
+    branches: [feature/secure-portal-ui]
+  pull_request:
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target:
+          - { path: ".", environment: "esp32-s3-devkitc-1" }
+          - { path: "remote/SmartTankRemoteSecure", environment: "esp32dev" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+      - name: Build firmware
+        working-directory: ${{ matrix.target.path }}
+        run: pio run -e ${{ matrix.target.environment }}

@@ -214,11 +214,13 @@ void initializeManualPump() {
   retryPrefs.end();
   if (manualRetryHour > 23) manualRetryHour = 18;
   if (manualRetryMinute > 59) manualRetryMinute = 0;
-  if (failedAttempts > 0 || waterSupplyAlarmLatched) {
-    // Reset the millis deadline on reboot, never skip the three-retry limit.
+  if (failedAttempts > 0) {
+    // Re-arm a documented auto retry after reboot; never energise blindly.
     retryAt = millis() + getRetryInterval();
     autoPumpState = AUTO_RETRY_WAIT;
   }
+  // A manual-only no-rise alert may be latched with zero auto failures.
+  // Restore its warning after reboot WITHOUT scheduling an auto restart.
   manualRetryTarget = 0;
 }
 

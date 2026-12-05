@@ -17,6 +17,7 @@ void startAutomaticFilling(const char* reason);
 bool startAlarmFill(const char* reason);
 bool alarmFillSessionActive();
 bool pumpRetryWarningActive();
+bool pumpRetryAwaitingUserTime();
 uint8_t pumpFailedAttemptCount();
 uint32_t pumpRetryRemainingSeconds();
 void pumpRetrySetManualTime(uint8_t hour, uint8_t minute);

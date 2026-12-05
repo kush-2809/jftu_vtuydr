@@ -105,6 +105,10 @@ static void pollChallenge() {
   }
   if(!sessionReady || memcmp(next,sessionChallenge,sizeof(next))!=0) {
     memcpy(sessionChallenge,next,sizeof(next));
+    // Every accepted NEW challenge receives a new random remote identity.
+    // This prevents AES-GCM nonce/key reuse even if a previously seen
+    // controller challenge is replayed against this remote.
+    SecureLoRa::randomBytes(bootIdentity,sizeof(bootIdentity));
     sequence=0;
     sessionReady=true;
     Serial.println("[LoRa SEC] Authenticated new controller session");

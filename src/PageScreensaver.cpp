@@ -287,7 +287,8 @@ void drawClockTankScreensaver() {
     canvas.setFont(&fonts::Font2);
     canvas.setTextSize(1);
     String line = "NO WATER  ";
-    if (pumpRetryAwaitingUserTime()) line += "SET RETRY TIME";
+    if (pumpManualRetryTrialActive()) line += "CHECKING WATER";
+    else if (pumpRetryAwaitingUserTime()) line += "SET RETRY TIME";
     else if (autoPumpState == AUTO_RETRY_WAIT) {
       uint32_t sec = pumpRetryRemainingSeconds();
       char b[22];
